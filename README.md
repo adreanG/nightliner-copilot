@@ -10,7 +10,7 @@ sonst erlaubt das Handy kein GPS. Kostenlos und ohne Programmierkenntnisse geht 
    Öffne sie auf dem Handy.
 4. **iPhone:** Safari → Teilen → „Zum Home-Bildschirm“.
    **Android:** Chrome → Menü ⋮ → „App installieren“ / „Zum Startbildschirm hinzufügen“.
-5. Die App starten, auf **„Fahrt starten“** tippen und den Standortzugriff erlauben.
+5. Die App starten, auf **„Starten“** tippen und den Standortzugriff erlauben.
 
 ## Was die App kann
 - **Karte (Nachtmodus)** mit deiner Position und Geschwindigkeit

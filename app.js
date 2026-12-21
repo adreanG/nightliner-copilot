@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4' };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19' };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 for (const id in SET_IDS) {
   const el = $(id);
@@ -38,8 +38,10 @@ for (const id in SET_IDS) {
     set[id] = el.type === 'checkbox' ? el.checked : el.value;
     save('settings', set);
     if (id === 'sBusH' || id === 'sBusW') renderRestrictions();
+    if (id === 'sFont') applyFont();
   });
 }
+function applyFont() { document.documentElement.style.setProperty('--fs', (set.sFont || '19') + 'px'); try { map.invalidateSize(); } catch {} }
 const busH = () => parseFloat(String(set.sBusH).replace(',', '.')) || 4;
 const busW = () => parseFloat(String(set.sBusW).replace(',', '.')) || 19;
 
@@ -103,13 +105,13 @@ $('startBtn').addEventListener('click', () => {
   say('Fahrt gestartet. Gute Fahrt.');
   keepAwake();
   watchId = navigator.geolocation.watchPosition(onPos, onPosErr, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
-  $('startBtn').textContent = 'Fahrt beenden';
+  $('startBtn').textContent = 'Beenden';
   $('gpsState').textContent = 'GPS sucht …';
 });
 function stopTrip() {
   navigator.geolocation.clearWatch(watchId); watchId = null;
   try { wakeLock?.release(); } catch {}
-  $('startBtn').textContent = 'Fahrt starten';
+  $('startBtn').textContent = 'Starten';
   $('gpsState').textContent = 'GPS aus'; $('gpsState').classList.remove('ok');
   $('speed').textContent = '– km/h'; hideAlert();
 }
@@ -283,7 +285,7 @@ map.on('popupopen', e => {
   if (b) b.addEventListener('click', () => { reports = reports.filter(r => r.id !== b.dataset.del); renderReports(); map.closePopup(); });
 });
 $('reportBtn').addEventListener('click', () => {
-  if (!me) { info('Für eine Meldung zuerst „Fahrt starten“ (GPS).'); return; }
+  if (!me) { info('Für eine Meldung zuerst „Starten“ tippen (GPS).'); return; }
   $('repDlg').showModal();
 });
 $('repCancel').addEventListener('click', () => $('repDlg').close());

@@ -12,6 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="style.css">
+<script>try{const s=JSON.parse(localStorage.getItem("nl.settings")||"{}");document.documentElement.style.setProperty("--fs",(s.sFont||"19")+"px")}catch(e){}</script>
 </head>
 <body>
 <header id="top">
@@ -26,7 +27,7 @@
     <div id="map"></div>
     <div id="alert" hidden></div>
     <div id="mapBar">
-      <button id="startBtn" class="primary">Fahrt starten</button>
+      <button id="startBtn" class="primary">Starten</button>
       <button id="centerBtn" title="Auf mich zentrieren">◎</button>
       <button id="reportBtn" class="warn">Melden</button>
     </div>
@@ -97,6 +98,13 @@
   <section id="v-set" class="view">
     <div class="pad">
       <h2>Einstellungen</h2>
+      <label>Schriftgröße
+        <select id="sFont">
+          <option value="16">Normal</option>
+          <option value="19">Groß</option>
+          <option value="22">Sehr groß</option>
+        </select>
+      </label>
       <label class="sw"><input type="checkbox" id="sCam" checked> Warnung: feste Blitzer</label>
       <label class="sw"><input type="checkbox" id="sMob" checked> Warnung: mobile Blitzer (eigene Meldungen)</label>
       <label class="sw"><input type="checkbox" id="sPol" checked> Warnung: Polizeikontrollen (eigene Meldungen)</label>
