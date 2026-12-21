@@ -98,27 +98,52 @@ document.addEventListener('visibilitychange', () => { if (watchId !== null && do
 
 /* ---------- GPS ---------- */
 let watchId = null, prev = null;
+let startedAt = 0, lowWatch = null, waitTimer = null;
 $('startBtn').addEventListener('click', () => {
-  if (watchId !== null) { stopTrip(); return; }
-  if (!('geolocation' in navigator)) { info('Dieses Gerät bietet kein GPS im Browser.'); return; }
+  if (watchId !== null) {
+    if (Date.now() - startedAt < 3000) return;     // versehentlichen Doppeltipp ignorieren
+    stopTrip(); return;
+  }
+  $('gpsState').textContent = 'GPS sucht …';       // sofortige Rückmeldung
+  info('Standort wird angefragt …');
+  try {
+    if (!('geolocation' in navigator)) { $('gpsState').textContent = 'GPS Fehler'; info('Dieses Gerät bietet keinen Standort im Browser.'); return; }
+    startedAt = Date.now();
+    // genaue Ortung (GPS) und zusätzlich ungenaue (WLAN/Mobilfunk) für drinnen
+    watchId = navigator.geolocation.watchPosition(onPos, onPosErr, { enableHighAccuracy: true, maximumAge: 2000, timeout: 30000 });
+    lowWatch = navigator.geolocation.watchPosition(p => { if (!me || me.acc > 150 || Date.now() - me.t > 15000) onPos(p); }, () => {}, { enableHighAccuracy: false, maximumAge: 30000, timeout: 60000 });
+    $('startBtn').textContent = 'Beenden';
+    clearTimeout(waitTimer);
+    waitTimer = setTimeout(() => {
+      if (watchId !== null && !me) info('Noch kein Standort. Drinnen kann das dauern. Prüfe: Einstellungen → Datenschutz & Sicherheit → Ortungsdienste → Safari-Websites → „Beim Verwenden der App“.');
+    }, 15000);
+  } catch (err) {
+    $('gpsState').textContent = 'GPS Fehler';
+    info('Start fehlgeschlagen: ' + (err && err.message || err));
+  }
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
-  say('Fahrt gestartet. Gute Fahrt.');
+  try { say('Fahrt gestartet. Gute Fahrt.'); } catch {}
   keepAwake();
-  watchId = navigator.geolocation.watchPosition(onPos, onPosErr, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
-  $('startBtn').textContent = 'Beenden';
-  $('gpsState').textContent = 'GPS sucht …';
 });
 function stopTrip() {
-  navigator.geolocation.clearWatch(watchId); watchId = null;
+  try { navigator.geolocation.clearWatch(watchId); navigator.geolocation.clearWatch(lowWatch); } catch {}
+  watchId = null; lowWatch = null; clearTimeout(waitTimer);
   try { wakeLock?.release(); } catch {}
   $('startBtn').textContent = 'Starten';
   $('gpsState').textContent = 'GPS aus'; $('gpsState').classList.remove('ok');
-  $('speed').textContent = '– km/h'; hideAlert();
+  $('speed').textContent = '– km/h'; hideAlert(); info('');
 }
 function onPosErr(e) {
+  if (me && Date.now() - me.t < 30000) return;     // WLAN-Ortung liefert noch: kein Fehler anzeigen
   $('gpsState').textContent = 'GPS Fehler'; $('gpsState').classList.remove('ok');
-  info(e.code === 1 ? 'Standortzugriff verweigert. Bitte in den Browser-Einstellungen erlauben.' : 'Kein GPS-Signal: ' + e.message);
+  info(e.code === 1
+    ? 'Standortzugriff verweigert. iPhone: Einstellungen → Datenschutz & Sicherheit → Ortungsdienste → Safari-Websites → „Beim Verwenden der App“. Danach App schließen und neu öffnen.'
+    : e.code === 3 ? 'Noch kein Standort (Zeitüberschreitung). Die App sucht weiter. Drinnen kann es dauern, am Fenster geht es schneller.'
+    : 'Standort nicht verfügbar: ' + e.message + ' (Fehler ' + e.code + ')');
 }
+// Unerwartete Fehler sichtbar machen statt still zu scheitern
+addEventListener('error', e => info('Fehler: ' + e.message));
+addEventListener('unhandledrejection', e => { const m = String(e.reason && e.reason.message || e.reason); if (!/wake|lock|play|audio/i.test(m)) info('Fehler: ' + m); });
 function onPos(p) {
   const c = p.coords, now = { lat: c.latitude, lon: c.longitude, t: p.timestamp, acc: c.accuracy };
   let speed = c.speed, heading = c.heading;
@@ -130,7 +155,8 @@ function onPos(p) {
   if ((heading == null || isNaN(heading)) && me) heading = me.heading;
   me = { ...now, speed: speed || 0, heading: heading ?? null };
   if (!prev || dist(prev, now) > 8) prev = now;
-  $('gpsState').textContent = 'GPS ±' + Math.round(c.accuracy) + ' m'; $('gpsState').classList.add('ok');
+  if (/Standort|GPS|Zeitüberschreitung/.test($('mapInfo').textContent)) info('');
+  $('gpsState').textContent = (c.accuracy > 150 ? 'WLAN ±' : 'GPS ±') + Math.round(c.accuracy) + ' m'; $('gpsState').classList.add('ok');
   $('speed').textContent = Math.round(me.speed * 3.6) + ' km/h';
   meMarker.setLatLng([me.lat, me.lon]); if (!map.hasLayer(meMarker)) meMarker.addTo(map);
   if (follow) map.setView([me.lat, me.lon], map.getZoom() < 12 ? 15 : map.getZoom(), { animate: false });
