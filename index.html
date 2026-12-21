@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
 <link rel="stylesheet" href="style.css">
 <script>try{const s=JSON.parse(localStorage.getItem("nl.settings")||"{}");document.documentElement.style.setProperty("--fs",(s.sFont||"19")+"px")}catch(e){}</script>
 </head>
@@ -25,7 +25,12 @@
   <!-- KARTE -->
   <section id="v-map" class="view active">
     <div id="map"></div>
+    <div id="navBanner" hidden>
+      <div class="nb-main"><span id="nbArrow" class="nb-arrow">↑</span><div class="nb-txt"><b id="nbDist"></b><span id="nbText"></span></div></div>
+      <div class="nb-sub"><span id="nbRest"></span><button id="navStop" class="ghost">Navi beenden</button></div>
+    </div>
     <div id="alert" hidden></div>
+    <button id="destBtn" class="primary">Ziel</button>
     <div id="mapBar">
       <button id="startBtn" class="primary">Starten</button>
       <button id="centerBtn" title="Auf mich zentrieren">◎</button>
@@ -105,6 +110,13 @@
           <option value="22">Sehr groß</option>
         </select>
       </label>
+      <label>Karte
+        <select id="sStyle">
+          <option value="light">Hell (Tag)</option>
+          <option value="dark">Dunkel (Nacht)</option>
+        </select>
+      </label>
+      <label class="sw"><input type="checkbox" id="s3d" checked> 3D-Ansicht mit Gebäuden</label>
       <label class="sw"><input type="checkbox" id="sCam" checked> Warnung: feste Blitzer</label>
       <label class="sw"><input type="checkbox" id="sMob" checked> Warnung: mobile Blitzer (eigene Meldungen)</label>
       <label class="sw"><input type="checkbox" id="sPol" checked> Warnung: Polizeikontrollen (eigene Meldungen)</label>
@@ -114,6 +126,10 @@
       <label class="sw"><input type="checkbox" id="sBeep" checked> Warnton</label>
       <label>Bushöhe in Metern <input id="sBusH" type="number" step="0.05" min="2" max="5" value="4.00"></label>
       <label>Gewicht in Tonnen <input id="sBusW" type="number" step="0.5" min="3" max="40" value="19"></label>
+      <label>Länge in Metern <input id="sBusL" type="number" step="0.5" min="6" max="25" value="19"></label>
+      <label class="sw"><input type="checkbox" id="sAvoidSmall" checked> Navigation: enge Straßen und Abbiegen möglichst meiden</label>
+      <label class="sw"><input type="checkbox" id="sTolls" checked> Navigation: Mautstraßen erlaubt</label>
+      <label class="sw"><input type="checkbox" id="sFerry"> Navigation: Fähren erlaubt</label>
       <label>Eigene Meldungen verfallen nach (Stunden) <input id="sTtl" type="number" min="1" max="72" value="4"></label>
       <div class="note">
         <b>Rechtlicher Hinweis:</b> In Deutschland darf der Fahrer während der Fahrt keine Blitzer-Warnung benutzen (§ 23 Abs. 1c StVO: 75 € und 1 Punkt). In Österreich, der Schweiz und Frankreich ist es ebenfalls verboten, in der Schweiz sogar strafbar. Die Blitzer-Warnungen sind für den Beifahrer gedacht. Du kannst sie oben jederzeit abschalten.
@@ -123,8 +139,8 @@
       <p id="osmStatus" class="muted small"></p>
       <button id="osmReload">Blitzer live abgleichen</button>
       <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
-      <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen) · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
-      <p class="muted small">Version 1.4</p>
+      <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen, Routen) · Karte: OpenFreeMap · Routing: Valhalla/FOSSGIS · Suche: Photon/Nominatim · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
+      <p class="muted small">Version 2.0</p>
     </div>
   </section>
 </main>
@@ -136,6 +152,14 @@
   <button data-v="tour">Tour</button>
   <button data-v="set">Mehr</button>
 </nav>
+
+<dialog id="destDlg">
+  <h3>Wohin geht's?</h3>
+  <form id="destForm"><input id="destQ" placeholder="Adresse, Venue oder Stadt" autocomplete="off" enterkeyhint="search"></form>
+  <ul id="destList" class="list"></ul>
+  <p class="muted small">Route für deinen Bus: <span id="destVeh"></span>. Ändern unter „Mehr“.</p>
+  <button id="destCancel" class="ghost">Abbrechen</button>
+</dialog>
 
 <dialog id="repDlg">
   <h3>Was meldest du an deiner Position?</h3>
@@ -150,7 +174,7 @@
   <button id="repCancel" class="ghost">Abbrechen</button>
 </dialog>
 
-<script src="vendor/leaflet.js"></script>
+<script src="vendor/maplibre-gl.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

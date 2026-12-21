@@ -13,7 +13,11 @@ sonst erlaubt das Handy kein GPS. Kostenlos und ohne Programmierkenntnisse geht 
 5. Die App starten, auf **„Starten“** tippen und den Standortzugriff erlauben.
 
 ## Was die App kann
-- **Karte (Nachtmodus)** mit deiner Position und Geschwindigkeit
+- **Bus-Navigation**: Tippe auf „Ziel“ oder im Tourplan auf „Bus-Navi“. Die Route wird für
+  deinen Bus berechnet: Länge, Höhe und Gewicht laut „Mehr“, enge Straßen und Abbiegen werden gemieden.
+  Mit Abbiegepfeil, Entfernung, Ankunftszeit, Sprachansagen und automatischer Neuberechnung.
+- **Helle 3D-Karte** mit Gebäuden. Hohe Gebäude sind farbig hervorgehoben. Unter „Mehr“
+  kannst du auf Nachtmodus umstellen oder 3D abschalten.
 - **Feste Blitzer**: rund 15.000 aus OpenStreetMap sind in der App gespeichert (DE, AT, BE, CZ, IT, PL, FR, LU, DK).
   Sie funktionieren auch offline. Wenn der Server erreichbar ist, gleicht die App sie live ab.
 - **Mobile Blitzer, Polizeikontrollen, Unfall, Stau, Gefahr, Busparkplatz**: per „Melden“
@@ -38,3 +42,9 @@ sonst erlaubt das Handy kein GPS. Kostenlos und ohne Programmierkenntnisse geht 
   In der Schweiz ist schon das Mitführen mit aktiver Warnung strafbar, dort unter „Mehr“
   abschalten. Das gilt auch für Österreich und Frankreich.
 - Alle Daten ohne Gewähr. Verbindlich sind die Beschilderung und der Fahrtenschreiber.
+
+## Grenzen der Bus-Navigation
+- Die Route nutzt Daten aus OpenStreetMap. Sie meidet Straßen mit Verboten für Länge, Höhe und Gewicht
+  sowie kleine Wohnstraßen und unnötiges Abbiegen. **Wie eng eine einzelne Kurve oder Kreuzung ist,
+  kennt sie nicht.** Bei engen Innenstädten und Venue-Zufahrten vorher die Notizen im Tourplan prüfen.
+- Die Routen kommen vom kostenlosen Valhalla-Server der FOSSGIS. Er ist ohne Gewähr und kann ausgelastet sein.
