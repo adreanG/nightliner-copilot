@@ -1,6 +1,6 @@
 // Offline-Hülle: App-Dateien aus dem Cache, Live-Daten immer aus dem Netz.
-const C = 'nightliner-v2';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon.svg', 'vendor/leaflet.js', 'vendor/leaflet.css'];
+const C = 'nightliner-v3';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon.svg', 'vendor/leaflet.js', 'vendor/leaflet.css', 'cams.json'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {

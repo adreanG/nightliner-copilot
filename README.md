@@ -14,7 +14,8 @@ sonst erlaubt das Handy kein GPS. Kostenlos und ohne Programmierkenntnisse geht 
 
 ## Was die App kann
 - **Karte (Nachtmodus)** mit deiner Position und Geschwindigkeit
-- **Feste Blitzer** aus OpenStreetMap im Umkreis von 15 km, mit Warnton und Ansage
+- **Feste Blitzer**: rund 15.000 aus OpenStreetMap sind in der App gespeichert (DE, AT, BE, CZ, IT, PL, FR, LU, DK).
+  Sie funktionieren auch offline. Wenn der Server erreichbar ist, gleicht die App sie live ab.
 - **Mobile Blitzer, Polizeikontrollen, Unfall, Stau, Gefahr, Busparkplatz**: per „Melden“
   an deiner Position speichern, die App warnt beim nächsten Vorbeifahren
 - **Durchfahrtshöhe und Gewicht**: Brücken und Straßen, die niedriger sind als dein Bus

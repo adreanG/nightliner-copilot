@@ -171,12 +171,12 @@ async function overpass(q) {
   }
   throw new Error(errs.join(' · '));
 }
-let camStore = load('cams', {});           // id -> Blitzer, über Fahrten hinweg gespeichert
+let camStore = load('cams', {});           // id -> live nachgeladene Blitzer
 cams = Object.values(camStore);
 async function fetchOsm(pos) {
   if (osmBusy) return; osmBusy = true;
   const ll = `${pos.lat.toFixed(5)},${pos.lon.toFixed(5)}`;
-  info('Lade Blitzer …');
+  if (!cams.length) info('Lade Blitzer …');
   let camOk = false;
   try {
     const { j, host } = await overpass(`[out:json][timeout:25];node["highway"="speed_camera"](around:25000,${ll});out;`);
@@ -185,16 +185,16 @@ async function fetchOsm(pos) {
       camStore['cam' + e.id] = { id: 'cam' + e.id, lat: e.lat, lon: e.lon, maxspeed: tg.maxspeed || '', dir: tg.direction || '' };
     }
     const keys = Object.keys(camStore);
-    if (keys.length > 5000) for (const k of keys.slice(0, keys.length - 5000)) delete camStore[k];
-    save('cams', camStore); cams = Object.values(camStore); renderCams();
+    if (keys.length > 3000) for (const k of keys.slice(0, keys.length - 3000)) delete camStore[k];
+    save('cams', camStore); mergeCams(); renderCams();
     camOk = true;
     const near = cams.filter(c => dist(pos, c) < 25000).length;
-    setOsmStatus(`${fmtTime(Date.now())}: ${near} feste Blitzer im Umkreis von 25 km geladen (${host}).`);
+    setOsmStatus(`${fmtTime(Date.now())}: Live-Abgleich erfolgreich, ${near} feste Blitzer im Umkreis von 25 km (${host}).`);
     info(`${near} feste Blitzer im Umkreis von 25 km`);
     lastOsmFetch = { lat: pos.lat, lon: pos.lon };
   } catch (e) {
-    setOsmStatus(`${fmtTime(Date.now())}: Blitzer konnten nicht geladen werden. ${e.message}`);
-    info(cams.length ? 'Blitzer-Server nicht erreichbar, zeige gespeicherte Blitzer.' : 'Blitzer-Server nicht erreichbar. Neuer Versuch in 1 Minute.');
+    setOsmStatus(`${fmtTime(Date.now())}: Live-Abgleich nicht möglich (Server überlastet). Die gespeicherten Blitzer werden weiter genutzt.`);
+    if (!cams.length) info('Blitzer-Server nicht erreichbar. Neuer Versuch in 1 Minute.'); else info('');
   }
   try {
     const a = `(around:10000,${ll})`;
@@ -225,8 +225,26 @@ map.on('moveend', () => {
 });
 function renderCams() {
   layers.cam.clearLayers();
-  for (const c of cams) L.marker([c.lat, c.lon], { icon: icon('cam', c.maxspeed || 'B') }).bindPopup(`<b>Fester Blitzer</b>${c.maxspeed ? '<br>Limit ' + esc(c.maxspeed) : ''}`).addTo(layers.cam);
+  if (map.getZoom() < 10) return;                  // weit herausgezoomt: keine Einzelpunkte
+  const bb = map.getBounds().pad(0.2); let n = 0;
+  for (const c of cams) {
+    if (!bb.contains([c.lat, c.lon])) continue;
+    L.marker([c.lat, c.lon], { icon: icon('cam', c.maxspeed || 'B') }).bindPopup(`<b>Fester Blitzer</b>${c.maxspeed ? '<br>Limit ' + esc(c.maxspeed) : ''}`).addTo(layers.cam);
+    if (++n >= 600) break;
+  }
 }
+map.on('moveend', renderCams);
+// Mitgelieferte Blitzerdaten (OpenStreetMap, 11 Länder) – funktionieren auch offline
+let baseInfo = '';
+function mergeCams() { const m = new Map(baseCams.map(c => [c.id, c])); for (const c of Object.values(camStore)) m.set(c.id, c); cams = [...m.values()]; }
+let baseCams = [];
+fetch('cams.json').then(r => r.json()).then(d => {
+  baseCams = d.c.map(([id, lat, lon, ms]) => ({ id: 'cam' + id, lat, lon, maxspeed: ms || '', dir: '' }));
+  mergeCams(); renderCams();
+  baseInfo = `${baseCams.length.toLocaleString('de-DE')} Blitzer in der App gespeichert (Stand ${new Date(d.t + 'T12:00').toLocaleDateString('de-DE')}).`;
+  if ($('osmBase')) $('osmBase').textContent = baseInfo;
+  if (me) checkWarnings();
+}).catch(() => { if ($('osmBase')) $('osmBase').textContent = 'Gespeicherte Blitzerdaten konnten nicht geladen werden.'; });
 const restrictive = () => restr.filter(r => (r.h && r.h < busH() + 0.05) || (r.w && r.w < busW()));
 function renderRestrictions() {
   layers.restr.clearLayers();
@@ -286,7 +304,7 @@ let active = null;                 // aktuell angezeigte Warnung
 const warned = new Map();          // id -> Zeitpunkt der Ansage
 function candidates() {
   const list = [];
-  if (set.sCam) for (const c of cams) list.push({ id: c.id, lat: c.lat, lon: c.lon, kind: 'cam', text: 'Blitzer' + (c.maxspeed ? ' · ' + c.maxspeed : ''), speech: 'Achtung Blitzer' + (c.maxspeed ? ', Tempo ' + c.maxspeed : '') });
+  if (set.sCam && me) for (const c of cams) if (Math.abs(c.lat - me.lat) < 0.03 && Math.abs(c.lon - me.lon) < 0.05) list.push({ id: c.id, lat: c.lat, lon: c.lon, kind: 'cam', text: 'Blitzer' + (c.maxspeed ? ' · ' + c.maxspeed : ''), speech: 'Achtung Blitzer' + (c.maxspeed ? ', Tempo ' + c.maxspeed : '') });
   for (const r of liveReports()) {
     const d = REP[r.type]; if (!d.alert || !set[d.set]) continue;
     list.push({ id: r.id, lat: r.lat, lon: r.lon, kind: d.alert, text: d.label, speech: d.say });
