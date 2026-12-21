@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 for (const id in SET_IDS) {
   const el = $(id);
@@ -39,6 +39,7 @@ for (const id in SET_IDS) {
     save('settings', set);
     if (id === 'sBusH' || id === 'sBusW') renderRestrictions();
     if (id === 'sFont') applyFont();
+    if (id === 'sLimit' || id === 'sVmax') speedUpdate();
     if (id === 'sStyle') map.setStyle(STYLES[set.sStyle] || STYLES.light);
     if (id === 's3d') map.easeTo({ pitch: set.s3d ? 50 : 0 });
   });
@@ -192,7 +193,7 @@ function stopTrip() {
   try { wakeLock?.release(); } catch {}
   $('startBtn').textContent = 'Starten';
   $('gpsState').textContent = 'GPS aus'; $('gpsState').classList.remove('ok');
-  $('speed').textContent = '– km/h'; hideAlert(); info('');
+  $('speed').textContent = '– km/h'; hideAlert(); info(''); road = null; trail.length = 0; speedUpdate();
 }
 function onPosErr(e) {
   if (me && Date.now() - me.t < 30000) return;     // WLAN-Ortung liefert noch: kein Fehler anzeigen
@@ -223,6 +224,7 @@ function onPos(p) {
   if (me.heading != null) { meMarker.setRotation(me.heading); meEl.classList.add('dir'); }
   if (nav) navUpdate();
   followMe();
+  speedUpdate();
   save('lastPos', { lat: me.lat, lon: me.lon, z: 14 });
   if (!lastOsmFetch || dist(lastOsmFetch, me) > 12000) fetchOsm(me);
   checkWarnings();
@@ -440,6 +442,57 @@ function showAlert(a) {
 function hideAlert() { $('alert').hidden = true; active = null; }
 setInterval(() => renderReports(), 5 * MIN);
 
+
+
+/* ---------- Tempo: aktuelle Geschwindigkeit + erlaubtes Limit ---------- */
+// Limit der aktuellen Straße per Map-Matching (Valhalla trace_attributes) aus den letzten GPS-Punkten
+const trail = [];             // letzte Positionen, mind. 15 m auseinander
+let road = null;              // { limit, cls, name, t }
+let limitBusy = false, lastLimitReq = 0, lastSpeedBeep = 0;
+const vmax = () => parseFloat(set.sVmax) || 100;
+async function fetchLimit() {
+  if (limitBusy || trail.length < 2) return;
+  limitBusy = true; lastLimitReq = Date.now();
+  const body = { shape: trail.slice(-8).map(p => ({ lat: p.lat, lon: p.lon })), costing: 'truck', shape_match: 'map_snap',
+    filters: { attributes: ['edge.speed_limit', 'edge.road_class', 'edge.names', 'matched.edge_index', 'matched.type'], action: 'include' } };
+  try {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
+    const r = await fetch('https://valhalla1.openstreetmap.de/trace_attributes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
+    clearTimeout(t);
+    const j = await r.json();
+    const mp = (j.matched_points || []).filter(m => m.type === 'matched' && m.edge_index != null).pop();
+    const e = mp ? j.edges[mp.edge_index] : (j.edges || []).pop();
+    if (e) {
+      const sl = e.speed_limit;
+      road = { limit: typeof sl === 'number' && sl > 0 && sl < 200 ? sl : null, unlimited: sl === 'unlimited' || sl === 255, cls: e.road_class || '', name: (e.names || [])[0] || '', t: Date.now() };
+    }
+  } catch { /* nächster Versuch */ }
+  limitBusy = false;
+  speedUpdate();
+}
+function speedUpdate() {
+  const kmh = me ? Math.round((me.speed || 0) * 3.6) : null;
+  $('curVal').textContent = kmh == null ? '–' : kmh;
+  $('speedBox').hidden = watchId === null;
+  if (!me) return;
+  // Trail pflegen und regelmäßig neues Limit holen
+  const last = trail[trail.length - 1];
+  if (!last || dist(last, me) > 15) { trail.push({ lat: me.lat, lon: me.lon }); if (trail.length > 12) trail.shift(); }
+  if (set.sLimit && me.speed > 1 && Date.now() - lastLimitReq > 8000) fetchLimit();
+  // erlaubtes Tempo = Straßenlimit, gedeckelt durch Bus-Höchstgeschwindigkeit
+  let lim = null, note = '';
+  if (road && Date.now() - road.t < 60000) {
+    if (road.limit) { lim = Math.min(road.limit, vmax()); if (road.limit > vmax()) note = `Straße ${road.limit} · Bus ${vmax()}`; }
+    else if (road.unlimited || road.cls === 'motorway') { lim = vmax(); note = 'Bus-Höchstgeschwindigkeit'; }
+  }
+  const show = set.sLimit && lim != null;
+  $('limitSign').hidden = !show;
+  $('limitVal').textContent = show ? lim : '';
+  $('limitNote').textContent = show ? note : '';
+  const over = show && kmh != null && kmh > lim + 4;
+  $('curSpeed').classList.toggle('over', over);
+  if (over && set.sSpeedWarn && Date.now() - lastSpeedBeep > 30000) { lastSpeedBeep = Date.now(); beep(1); if (navigator.vibrate) navigator.vibrate(150); }
+}
 
 /* ---------- Bus-Navigation (Valhalla, Lkw/Bus-Profil) ---------- */
 const VALHALLA = 'https://valhalla1.openstreetmap.de/route';
@@ -822,7 +875,7 @@ $('tImport').addEventListener('click', () => {
 });
 
 /* ---------- Start ---------- */
-renderCams(); renderReports(); renderTraffic(); renderTour(); renderDrive();
+speedUpdate(); renderCams(); renderReports(); renderTraffic(); renderTour(); renderDrive();
 if (traffic.roads.length && Date.now() - traffic.t > 5 * MIN) loadTraffic();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
