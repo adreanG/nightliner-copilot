@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 for (const id in SET_IDS) {
   const el = $(id);
@@ -193,7 +193,7 @@ function stopTrip() {
   try { wakeLock?.release(); } catch {}
   $('startBtn').textContent = 'Starten';
   $('gpsState').textContent = 'GPS aus'; $('gpsState').classList.remove('ok');
-  $('speed').textContent = '– km/h'; hideAlert(); info(''); road = null; trail.length = 0; speedUpdate();
+  $('speed').textContent = '– km/h'; hideAlert(); info(''); sec = null; odoLast = null; $('secBox').hidden = true; road = null; trail.length = 0; speedUpdate();
 }
 function onPosErr(e) {
   if (me && Date.now() - me.t < 30000) return;     // WLAN-Ortung liefert noch: kein Fehler anzeigen
@@ -225,6 +225,7 @@ function onPos(p) {
   if (nav) navUpdate();
   followMe();
   speedUpdate();
+  sectionUpdate();
   save('lastPos', { lat: me.lat, lon: me.lon, z: 14 });
   if (!lastOsmFetch || dist(lastOsmFetch, me) > 12000) fetchOsm(me);
   checkWarnings();
@@ -325,6 +326,7 @@ function renderCams() {
     layers.cam.add(c.lat, c.lon, 'cam', c.maxspeed || 'B', `<b>Fester Blitzer</b>${c.maxspeed ? '<br>Limit ' + esc(c.maxspeed) : ''}`);
     if (++n >= 400) break;
   }
+  for (const s of sections) if (inV(s.a.lat, s.a.lon)) layers.cam.add(s.a.lat, s.a.lon, 'sec', s.max || 'Ø', `<b>Abschnittskontrolle</b><br>${s.max ? 'Tempo ' + s.max + ' km/h<br>' : ''}Länge ${esc(fmtDist(s.len))}`);
 }
 map.on('moveend', renderCams);
 // Mitgelieferte Blitzerdaten (OpenStreetMap, 11 Länder) – funktionieren auch offline
@@ -397,6 +399,11 @@ const warned = new Map();          // id -> Zeitpunkt der Ansage
 function candidates() {
   const list = [];
   if (set.sCam && me) for (const c of cams) if (Math.abs(c.lat - me.lat) < 0.03 && Math.abs(c.lon - me.lon) < 0.05) list.push({ id: c.id, lat: c.lat, lon: c.lon, kind: 'cam', text: 'Blitzer' + (c.maxspeed ? ' · ' + c.maxspeed : ''), speech: 'Achtung Blitzer' + (c.maxspeed ? ', Tempo ' + c.maxspeed : '') });
+  if (set.sSec && me && !sec && me.heading != null) for (const s of sections) {
+    if (Math.abs(s.a.lat - me.lat) > 0.03 || Math.abs(s.a.lon - me.lon) > 0.05) continue;
+    if (angDiff(me.heading, s.dir) > 60) continue;
+    list.push({ id: s.id, lat: s.a.lat, lon: s.a.lon, kind: 'cam', text: secLabel(s) + ' · Ø', speech: 'Achtung Abschnittskontrolle' + (s.max ? ', Tempo ' + s.max : '') + ', Länge ' + spokenLen(s.len) + '.' });
+  }
   for (const r of liveReports()) {
     const d = REP[r.type]; if (!d.alert || !set[d.set]) continue;
     list.push({ id: r.id, lat: r.lat, lon: r.lon, kind: d.alert, text: d.label, speech: d.say });
@@ -430,7 +437,7 @@ function checkWarnings() {
   if (!last || Date.now() - last > 10 * MIN) {
     warned.set(best.id, Date.now());
     beep(best.kind === 'height' ? 3 : 2);
-    say(best.speech + ' in ' + spokenDist(best.d));
+    say(best.id.startsWith('sec') ? best.speech.replace('Achtung Abschnittskontrolle', 'Achtung, in ' + spokenDist(best.d) + ' Abschnittskontrolle') : best.speech + ' in ' + spokenDist(best.d));
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
   }
 }
@@ -492,6 +499,47 @@ function speedUpdate() {
   const over = show && kmh != null && kmh > lim + 4;
   $('curSpeed').classList.toggle('over', over);
   if (over && set.sSpeedWarn && Date.now() - lastSpeedBeep > 30000) { lastSpeedBeep = Date.now(); beep(1); if (navigator.vibrate) navigator.vibrate(150); }
+}
+
+
+/* ---------- Abschnittskontrollen (Durchschnittsgeschwindigkeit) ---------- */
+let sections = [], sec = null, odo = 0, odoLast = null;
+fetch('sections.json').then(r => r.json()).then(d => {
+  sections = d.s.map(([id, alat, alon, blat, blon, max, len]) => ({ id: 'sec' + id, a: { lat: alat, lon: alon }, b: { lat: blat, lon: blon }, max, len, dir: bearing({ lat: alat, lon: alon }, { lat: blat, lon: blon }) }));
+  renderCams();
+}).catch(() => {});
+const spokenLen = m => spokenDist(m).replace('Kilometern', 'Kilometer').replace('Metern', 'Meter');
+const secLabel = s => 'Abschnittskontrolle' + (s.max ? ' · ' + s.max : '');
+function sectionUpdate() {
+  if (!me) return;
+  // Wegstrecke mitzählen (nur plausible Sprünge)
+  if (odoLast) { const d = dist(odoLast, me); if (d < 500 && (me.acc || 0) < 60) odo += d; }
+  odoLast = { lat: me.lat, lon: me.lon };
+  const box = $('secBox');
+  if (sec) {
+    const rest = dist(me, sec.s.b), done = odo - sec.d0, secs = (Date.now() - sec.t0) / 1000;
+    const avg = secs > 5 ? Math.round(done / secs * 3.6) : Math.round((me.speed || 0) * 3.6);
+    sec.minRest = Math.min(sec.minRest, rest);
+    const over = sec.s.max && avg > sec.s.max + 2;
+    box.hidden = false; box.classList.toggle('over', !!over);
+    box.innerHTML = `<b>Abschnittskontrolle</b><span>Ø <b>${avg}</b> km/h${sec.s.max ? ' · erlaubt ' + sec.s.max : ''}</span><span>noch ${esc(fmtDist(rest))}</span>`;
+    if (over && Date.now() - (sec.warned || 0) > 45000) { sec.warned = Date.now(); beep(2); say(`Durchschnitt ${avg}, erlaubt ${sec.s.max}`, false); }
+    if (rest < 80 || rest > sec.minRest + 400 || done > sec.s.len * 1.6 + 500) {
+      say(`Ende der Abschnittskontrolle. Durchschnitt ${avg}.`, false);
+      sec = null; box.hidden = true;
+    }
+    return;
+  }
+  box.hidden = true;
+  if (!set.sSec || me.heading == null || (me.speed || 0) < 3) return;
+  for (const s of sections) {
+    if (Math.abs(s.a.lat - me.lat) > 0.002 || Math.abs(s.a.lon - me.lon) > 0.003) continue;
+    if (dist(me, s.a) < 70 && angDiff(me.heading, s.dir) < 70) {
+      sec = { s, t0: Date.now(), d0: odo, minRest: Infinity };
+      say(`Beginn Abschnittskontrolle${s.max ? ', Tempo ' + s.max : ''}, Länge ${spokenLen(s.len)}.`, false);
+      break;
+    }
+  }
 }
 
 /* ---------- Bus-Navigation (Valhalla, Lkw/Bus-Profil) ---------- */

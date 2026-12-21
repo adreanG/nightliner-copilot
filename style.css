@@ -146,3 +146,10 @@ body.navigating #mapInfo{top:auto;bottom:calc(3.5rem + 26px)}
 #limitNote{flex-basis:100%;font-size:.75rem;color:#fff;background:rgba(11,16,32,.8);padding:2px 8px;border-radius:8px;width:max-content}
 #limitNote:empty{display:none}
 body.navigating #alert,body.navigating #mapInfo{bottom:calc(3.5rem + 26px + 5.2rem)}
+
+#secBox{flex-basis:100%;background:#ffb020;color:#1a1200;border-radius:14px;padding:8px 12px;display:flex;flex-direction:column;line-height:1.25;box-shadow:0 3px 10px rgba(0,0,0,.4);font-size:.95rem;width:max-content;max-width:100%}
+#secBox[hidden]{display:none}
+#secBox b{font-weight:800}
+#secBox span b{font-size:1.4rem}
+#secBox.over{background:#e3001b;color:#fff}
+.mk.sec{background:#ffb020;border-radius:8px;width:36px;font-size:12px}

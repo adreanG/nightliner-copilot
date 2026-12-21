@@ -22,6 +22,8 @@ sonst erlaubt das Handy kein GPS. Kostenlos und ohne Programmierkenntnisse geht 
   kannst du auf Nachtmodus umstellen oder 3D abschalten.
 - **Feste Blitzer**: rund 15.000 aus OpenStreetMap sind in der App gespeichert (DE, AT, BE, CZ, IT, PL, FR, LU, DK).
   Sie funktionieren auch offline. Wenn der Server erreichbar ist, gleicht die App sie live ab.
+- **Abschnittskontrollen** (Section Control, Tutor, Trajectcontrole): rund 1.300 in Europa gespeichert. Vorwarnung,
+  während der Strecke dein Durchschnittstempo mit Reststrecke, rot und Warnton wenn der Schnitt zu hoch ist.
 - **Mobile Blitzer, Polizeikontrollen, Unfall, Stau, Gefahr, Busparkplatz**: per „Melden“
   an deiner Position speichern, die App warnt beim nächsten Vorbeifahren
 - **Durchfahrtshöhe und Gewicht**: Brücken und Straßen, die niedriger sind als dein Bus

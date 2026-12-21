@@ -32,6 +32,7 @@
     <div id="alert" hidden></div>
     <button id="destBtn" class="primary">Ziel</button>
     <div id="speedBox">
+      <div id="secBox" hidden></div>
       <div id="limitSign" hidden><span id="limitVal"></span></div>
       <div id="curSpeed"><b id="curVal">–</b><span>km/h</span></div>
       <div id="limitNote"></div>
@@ -123,6 +124,7 @@
       </label>
       <label class="sw"><input type="checkbox" id="s3d" checked> 3D-Ansicht mit Gebäuden</label>
       <label class="sw"><input type="checkbox" id="sCam" checked> Warnung: feste Blitzer</label>
+      <label class="sw"><input type="checkbox" id="sSec" checked> Warnung: Abschnittskontrollen (Durchschnittstempo)</label>
       <label class="sw"><input type="checkbox" id="sMob" checked> Warnung: mobile Blitzer (eigene Meldungen)</label>
       <label class="sw"><input type="checkbox" id="sPol" checked> Warnung: Polizeikontrollen (eigene Meldungen)</label>
       <label class="sw"><input type="checkbox" id="sHeight" checked> Warnung: Durchfahrtshöhe zu niedrig</label>
@@ -149,7 +151,7 @@
       <button id="osmReload">Blitzer live abgleichen</button>
       <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
       <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen, Routen) · Karte: OpenFreeMap · Routing: Valhalla/FOSSGIS · Suche: Photon/Nominatim · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
-      <p class="muted small">Version 2.2</p>
+      <p class="muted small">Version 2.3</p>
     </div>
   </section>
 </main>
