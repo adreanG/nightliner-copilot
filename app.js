@@ -157,7 +157,8 @@ let osmStatus = load('osmStatus', 'Noch nicht geladen.');
 function setOsmStatus(t) { osmStatus = t; save('osmStatus', t); const el = $('osmStatus'); if (el) el.textContent = t; }
 async function overpass(q) {
   const errs = [];
-  for (const url of OVERPASS) {
+  // private.coffee verteilt auf mehrere Rechner: bei Fehler gleich nochmal fragen
+  for (const url of [OVERPASS[0], OVERPASS[1], OVERPASS[1], OVERPASS[1], OVERPASS[2], OVERPASS[3]]) {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
     try {
       const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
