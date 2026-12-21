@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nightliner Copilot</title>
+<meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <b>Nightliner Copilot</b>
+  <span id="gpsState" class="pill">GPS aus</span>
+  <span id="speed" class="pill">– km/h</span>
+</header>
+
+<main>
+  <!-- KARTE -->
+  <section id="v-map" class="view active">
+    <div id="map"></div>
+    <div id="alert" hidden></div>
+    <div id="mapBar">
+      <button id="startBtn" class="primary">Fahrt starten</button>
+      <button id="centerBtn" title="Auf mich zentrieren">◎</button>
+      <button id="reportBtn" class="warn">Melden</button>
+    </div>
+    <div id="mapInfo"></div>
+  </section>
+
+  <!-- VERKEHR -->
+  <section id="v-traffic" class="view">
+    <div class="pad">
+      <h2>Verkehr auf der Autobahn</h2>
+      <p class="muted">Live-Daten der Autobahn GmbH: Staus, Warnungen, Sperrungen und Lkw/Bus-Parkplätze, nach Entfernung sortiert.</p>
+      <div class="row">
+        <input id="roadInput" placeholder="Autobahnen, z. B. A1, A7, A9" autocomplete="off">
+        <button id="roadLoad" class="primary">Laden</button>
+      </div>
+      <div class="chips" id="trafficFilter">
+        <button data-f="warning" class="on">Staus &amp; Warnungen</button>
+        <button data-f="closure" class="on">Sperrungen</button>
+        <button data-f="parking" >Parkplätze</button>
+      </div>
+      <p id="trafficState" class="muted"></p>
+      <ul id="trafficList" class="list"></ul>
+    </div>
+  </section>
+
+  <!-- LENKZEIT -->
+  <section id="v-drive" class="view">
+    <div class="pad">
+      <h2>Lenk- und Ruhezeiten</h2>
+      <div class="status" id="dStatus">
+        <button data-s="drive">Fahren</button>
+        <button data-s="break">Pause</button>
+        <button data-s="work">Andere Arbeit</button>
+        <button data-s="rest">Ruhezeit</button>
+      </div>
+      <div id="dNow" class="now"></div>
+      <div id="dBars"></div>
+      <p class="muted small">Grundlage: VO (EG) 561/2006, vereinfacht für eine Person ohne Doppelbesatzung. Verbindlich ist immer der Fahrtenschreiber.</p>
+      <h3>Protokoll</h3>
+      <ul id="dLog" class="list"></ul>
+      <button id="dClear" class="ghost">Protokoll löschen</button>
+    </div>
+  </section>
+
+  <!-- TOUR -->
+  <section id="v-tour" class="view">
+    <div class="pad">
+      <h2>Tourplan</h2>
+      <form id="tForm" class="grid">
+        <input id="tDate" type="date" required>
+        <input id="tTime" type="time" placeholder="Ankunft">
+        <input id="tCity" placeholder="Stadt" required>
+        <input id="tVenue" placeholder="Venue / Hotel">
+        <input id="tAddr" placeholder="Adresse (für Navigation)" class="wide">
+        <textarea id="tNotes" placeholder="Notizen: Busparkplatz, Strom, Load-in, Kontakt …" class="wide"></textarea>
+        <button class="primary wide">Stopp hinzufügen</button>
+      </form>
+      <ul id="tList" class="list"></ul>
+      <details>
+        <summary>Tourplan sichern / übertragen</summary>
+        <textarea id="tJson" rows="5"></textarea>
+        <div class="row"><button id="tCopy">Kopieren</button><button id="tImport">Einfügen übernehmen</button></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- EINSTELLUNGEN -->
+  <section id="v-set" class="view">
+    <div class="pad">
+      <h2>Einstellungen</h2>
+      <label class="sw"><input type="checkbox" id="sCam" checked> Warnung: feste Blitzer</label>
+      <label class="sw"><input type="checkbox" id="sMob" checked> Warnung: mobile Blitzer (eigene Meldungen)</label>
+      <label class="sw"><input type="checkbox" id="sPol" checked> Warnung: Polizeikontrollen (eigene Meldungen)</label>
+      <label class="sw"><input type="checkbox" id="sHeight" checked> Warnung: Durchfahrtshöhe zu niedrig</label>
+      <label class="sw"><input type="checkbox" id="sTraffic" checked> Warnung: Stau/Gefahr voraus (Autobahn)</label>
+      <label class="sw"><input type="checkbox" id="sVoice" checked> Sprachansage</label>
+      <label class="sw"><input type="checkbox" id="sBeep" checked> Warnton</label>
+      <label>Bushöhe in Metern <input id="sBusH" type="number" step="0.05" min="2" max="5" value="4.00"></label>
+      <label>Gewicht in Tonnen <input id="sBusW" type="number" step="0.5" min="3" max="40" value="19"></label>
+      <label>Eigene Meldungen verfallen nach (Stunden) <input id="sTtl" type="number" min="1" max="72" value="4"></label>
+      <div class="note">
+        <b>Rechtlicher Hinweis:</b> In Deutschland darf der Fahrer während der Fahrt keine Blitzer-Warnung benutzen (§ 23 Abs. 1c StVO: 75 € und 1 Punkt). In Österreich, der Schweiz und Frankreich ist es ebenfalls verboten, in der Schweiz sogar strafbar. Die Blitzer-Warnungen sind für den Beifahrer gedacht. Du kannst sie oben jederzeit abschalten.
+      </div>
+      <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
+      <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen) · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
+    </div>
+  </section>
+</main>
+
+<nav id="tabs">
+  <button data-v="map" class="on">Karte</button>
+  <button data-v="traffic">Verkehr</button>
+  <button data-v="drive">Lenkzeit</button>
+  <button data-v="tour">Tour</button>
+  <button data-v="set">Mehr</button>
+</nav>
+
+<dialog id="repDlg">
+  <h3>Was meldest du an deiner Position?</h3>
+  <div class="repGrid">
+    <button data-r="mobile">Mobiler Blitzer</button>
+    <button data-r="police">Polizeikontrolle</button>
+    <button data-r="accident">Unfall</button>
+    <button data-r="hazard">Gefahr</button>
+    <button data-r="jam">Stau</button>
+    <button data-r="parking">Guter Busparkplatz</button>
+  </div>
+  <button id="repCancel" class="ghost">Abbrechen</button>
+</dialog>
+
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
