@@ -45,6 +45,13 @@ sonst erlaubt das Handy kein GPS. Kostenlos und ohne Programmierkenntnisse geht 
   abschalten. Das gilt auch für Österreich und Frankreich.
 - Alle Daten ohne Gewähr. Verbindlich sind die Beschilderung und der Fahrtenschreiber.
 
+## Lkw-Verbote und Busse
+Ist unter „Mehr“ „Lkw-Durchfahrtsverbote gelten nicht für Busse“ an, rechnet die App zusätzlich eine
+Bus-Route. Jede Straße darauf wird mit OpenStreetMap geprüft. Aussortiert werden Strecken nur für
+Linienbus/Taxi, Busspuren, Einbahn-Ausnahmen für Linienbusse und Gewichts-, Längen-, Höhen- oder
+Breitenlimits (Schild 262 usw.). Nur wenn die geprüfte Bus-Route schneller ist, wird sie genommen.
+Sonst, oder wenn die Prüfung nicht klappt, gilt die sichere Lkw-Route.
+
 ## Grenzen der Bus-Navigation
 - Die Route nutzt Daten aus OpenStreetMap. Sie meidet Straßen mit Verboten für Länge, Höhe und Gewicht
   sowie kleine Wohnstraßen und unnötiges Abbiegen. **Wie eng eine einzelne Kurve oder Kreuzung ist,

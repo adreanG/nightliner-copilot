@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 for (const id in SET_IDS) {
   const el = $(id);
@@ -510,23 +510,94 @@ function decode6(str) {
   }
   return out;
 }
-async function requestRoute(from, to) {
+async function valhalla(path, body, ms = 30000) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch('https://valhalla1.openstreetmap.de/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    return j;
+  } finally { clearTimeout(t); }
+}
+// costing 'truck' (Lkw-Profil, beachtet alles inkl. Lkw-Verbote) oder 'bus' (ignoriert Lkw-Verbote)
+async function requestRoute(from, to, costing = 'truck', exclude = []) {
   const loc0 = { lat: from.lat, lon: from.lon };
   if (from.heading != null && from.speed > 3) { loc0.heading = Math.round(from.heading); loc0.heading_tolerance = 45; }
-  const truck = {
-    height: busH(), width: 2.55, length: busL(), weight: busW(), axle_load: 11.5,
-    use_highways: 1, use_tolls: set.sTolls ? 0.5 : 0, use_ferry: set.sFerry ? 0.5 : 0,
-    use_living_streets: 0, use_tracks: 0, exclude_unpaved: true, use_truck_route: 1
+  const o = {
+    height: busH(), width: 2.55, use_highways: 1, use_tolls: set.sTolls ? 0.5 : 0, use_ferry: set.sFerry ? 0.5 : 0,
+    use_living_streets: 0, use_tracks: 0, exclude_unpaved: true
   };
-  if (set.sAvoidSmall) Object.assign(truck, { maneuver_penalty: 40, service_penalty: 90, gate_penalty: 600, private_access_penalty: 600 });
-  const body = { locations: [loc0, { lat: to.lat, lon: to.lon }], costing: 'truck', costing_options: { truck }, units: 'kilometers', language: 'de-DE', directions_options: { units: 'kilometers', language: 'de-DE' } };
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30000);
+  if (costing === 'truck') Object.assign(o, { length: busL(), weight: busW(), axle_load: 11.5, use_truck_route: 1 });
+  if (set.sAvoidSmall) Object.assign(o, { maneuver_penalty: 40, service_penalty: 90, gate_penalty: 600, private_access_penalty: 600 });
+  const body = { locations: [loc0, { lat: to.lat, lon: to.lon }], costing, costing_options: { [costing]: o }, units: 'kilometers', language: 'de-DE', directions_options: { units: 'kilometers', language: 'de-DE' } };
+  if (exclude.length) body.exclude_locations = exclude;
+  const j = await valhalla('route', body);
+  if (!j.trip) throw new Error('keine Route');
+  return j.trip;
+}
+/* Prüft eine Bus-Route Straße für Straße (OpenStreetMap-Daten):
+   Lkw-Verbote (hgv=no) sind für Busse egal. Nicht erlaubt sind: Straßen nur für Linienbus/Taxi,
+   Busspuren/Busstraßen, Einbahnstraßen gegen die Richtung (Ausnahme nur für Linienbusse),
+   Gewichts-, Längen-, Höhen- und Breitenbeschränkungen, die der Bus überschreitet. */
+function num(v) { if (v == null) return null; const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; }
+function wayProblem(t, forward, nearEnds) {
+  if (t.highway === 'busway' || t.highway === 'bus_guideway') return 'Busstraße (nur Linienbus)';
+  const acc = t.tourist_bus ?? t.coach ?? t.motor_vehicle ?? t.vehicle ?? t.access;
+  if (acc && /^(no|private|agricultural|forestry|delivery|customers|permit|emergency)$/.test(acc)) return 'Durchfahrt verboten';
+  if (acc === 'destination' && !nearEnds) return 'nur Anlieger';
+  const w = num(t['maxweight:tourist_bus'] ?? t['maxweight:bus'] ?? t.maxweight ?? t.maxweightrating);
+  if (w && w < busW()) return `Gewicht max. ${w} t`;
+  const l = num(t['maxlength:tourist_bus'] ?? t['maxlength:bus'] ?? t.maxlength);
+  if (l && l < busL()) return `Länge max. ${l} m`;
+  const h = parseHeight(t['maxheight:physical'] ?? t.maxheight);
+  if (h && h < busH()) return `Höhe max. ${h} m`;
+  const wd = num(t.maxwidth);
+  if (wd && wd < 2.55) return `Breite max. ${wd} m`;
+  const ow = t.oneway ?? (t.junction === 'roundabout' ? 'yes' : null);
+  if ((ow === 'yes' || ow === '1') && forward === false) return 'Einbahnstraße (Ausnahme nur Linienbus)';
+  if (ow === '-1' && forward === true) return 'Einbahnstraße (Ausnahme nur Linienbus)';
+  return null;
+}
+async function checkBusRoute(trip) {
+  const leg = trip.legs[0];
+  const tr = await valhalla('trace_attributes', { encoded_polyline: leg.shape, shape_match: 'edge_walk', costing: 'bus',
+    filters: { attributes: ['edge.way_id', 'edge.forward', 'edge.begin_shape_index', 'edge.end_shape_index', 'edge.length'], action: 'include' } }, 20000);
+  const edges = tr.edges || []; if (!edges.length) throw new Error('Prüfung nicht möglich');
+  const ids = [...new Set(edges.map(e => e.way_id))];
+  const tags = {};
+  for (let i = 0; i < ids.length; i += 150) {
+    const r = await fetch('https://api.openstreetmap.org/api/0.6/ways.json?ways=' + ids.slice(i, i + 150).join(','));
+    if (!r.ok) throw new Error('OSM ' + r.status);
+    for (const w of (await r.json()).elements) tags[w.id] = w.tags || {};
+  }
+  const pts = decode6(leg.shape), total = edges.reduce((s, e) => s + (e.length || 0), 0) * 1000;
+  let run = 0; const bad = [];
+  for (const e of edges) {
+    const len = (e.length || 0) * 1000, nearEnds = run < 700 || total - run - len < 700; run += len;
+    const why = wayProblem(tags[e.way_id] || {}, e.forward, nearEnds);
+    if (why) { const p = pts[Math.round((e.begin_shape_index + e.end_shape_index) / 2)]; if (p) bad.push({ lat: p.lat, lon: p.lon, why }); }
+  }
+  return bad;
+}
+// Beste erlaubte Route für den Bus finden
+async function planRoute(from, to) {
+  const truckP = requestRoute(from, to, 'truck');
+  if (!set.sBusExempt) return { trip: await truckP, how: 'Lkw-Profil' };
+  let truck = null; try { truck = await truckP; } catch {}
   try {
-    const r = await fetch(VALHALLA, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.trip) throw new Error(j.error || ('HTTP ' + r.status));
-    return j.trip;
-  } finally { clearTimeout(t); }
+    const exclude = [];
+    for (let round = 0; round < 4; round++) {
+      const bus = await requestRoute(from, to, 'bus', exclude);
+      // nur lohnend, wenn deutlich schneller als die Lkw-Route
+      if (truck && bus.summary.time > truck.summary.time * 0.97) return { trip: truck, how: 'Lkw-Profil' };
+      const bad = await checkBusRoute(bus);
+      if (!bad.length) return { trip: bus, how: 'Bus-Profil, Lkw-Verbote ignoriert', saved: truck ? Math.round((truck.summary.time - bus.summary.time) / 60) : 0 };
+      // dedupliziert sperren und neu rechnen
+      for (const b of bad) if (!exclude.some(x => dist(x, b) < 30)) exclude.push({ lat: b.lat, lon: b.lon });
+    }
+  } catch (e) { /* Prüfung fehlgeschlagen: sichere Lkw-Route nehmen */ }
+  if (truck) return { trip: truck, how: 'Lkw-Profil' };
+  return { trip: await requestRoute(from, to, 'truck'), how: 'Lkw-Profil' };
 }
 function buildNav(trip, dest) {
   const leg = trip.legs[0], pts = decode6(leg.shape), cum = [0];
@@ -541,21 +612,26 @@ async function startNav(dest) {
   if (!from) { info('Kein Standort – Navigation nicht möglich. Bitte GPS prüfen.'); return; }
   info('Berechne Bus-Route …');
   try {
-    const trip = await requestRoute(from, dest);
+    const plan = await planRoute(from, dest), trip = plan.trip;
     nav = buildNav(trip, dest);
+    nav.how = plan.how;
     document.body.classList.add('navigating'); $('navBanner').hidden = false;
     setLines('route', [nav.pts.map(p => [p.lon, p.lat])]);
     const lats = nav.pts.map(p => p.lat), lons = nav.pts.map(p => p.lon);
     follow = false;
     map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 60, pitch: 0, bearing: 0, duration: 800 });
     setTimeout(() => { follow = true; followMe(true); }, 3500);
-    info('');
     navUpdate();
     const km = (nav.total / 1000).toFixed(nav.total > 10000 ? 0 : 1).replace('.', ',');
     say(`Route berechnet. ${km} Kilometer, etwa ${fmtSpoken(nav.time)}.`, false);
+    info(plan.saved > 0 ? `Bus-Route: ${plan.saved} min schneller, weil Lkw-Verbote für Busse nicht gelten.` : '');
+    setTimeout(() => { if (/^Bus-Route/.test($('mapInfo').textContent)) info(''); }, 9000);
     save('lastDest', dest);
   } catch (e) {
-    info('Route nicht möglich: ' + e.message + '. Prüfe Internet oder Ziel.');
+    const m = String(e.message || '');
+    info(/No path|no route|keine Route/i.test(m) ? 'Keine Bus-Route gefunden: Start oder Ziel liegt vermutlich in einer für Busse gesperrten Zone (z. B. Fußgängerzone). Wähle einen Punkt an einer befahrbaren Straße.'
+      : /abort/i.test(m) ? 'Routenserver antwortet nicht. Bitte gleich nochmal versuchen.'
+      : 'Route nicht möglich (' + m + '). Prüfe Internet oder Ziel.');
   }
 }
 function fmtSpoken(sec) { const h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60); return (h ? h + (h === 1 ? ' Stunde ' : ' Stunden ') : '') + m + ' Minuten'; }
@@ -614,8 +690,8 @@ async function reroute() {
   if (rerouting || !nav) return; rerouting = true; nav.lastRoute = Date.now();
   info('Neue Route wird berechnet …');
   try {
-    const trip = await requestRoute(me, nav.dest);
-    nav = buildNav(trip, nav.dest);
+    const plan = await planRoute(me, nav.dest);
+    nav = buildNav(plan.trip, nav.dest); nav.how = plan.how;
     setLines('route', [nav.pts.map(p => [p.lon, p.lat])]);
     info(''); say('Route neu berechnet.', false);
   } catch (e) { info('Neuberechnung fehlgeschlagen: ' + e.message); }
@@ -880,5 +956,5 @@ if (traffic.roads.length && Date.now() - traffic.t > 5 * MIN) loadTraffic();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Für Tests: window.__nl erlaubt das Einspeisen einer Position
-window.__nl = { map, startNav, stopNav, nav: () => nav, onPos, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
