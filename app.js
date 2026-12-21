@@ -133,13 +133,13 @@ function onPos(p) {
   meMarker.setLatLng([me.lat, me.lon]); if (!map.hasLayer(meMarker)) meMarker.addTo(map);
   if (follow) map.setView([me.lat, me.lon], map.getZoom() < 12 ? 15 : map.getZoom(), { animate: false });
   save('lastPos', { lat: me.lat, lon: me.lon, z: 13 });
-  if (!lastOsmFetch || dist(lastOsmFetch, me) > 7000) fetchOsm(me);
+  if (!lastOsmFetch || dist(lastOsmFetch, me) > 12000) fetchOsm(me);
   checkWarnings();
 }
 function info(t) { $('mapInfo').textContent = t; }
 
 /* ---------- OSM: Blitzer + Durchfahrtshöhen/-gewichte ---------- */
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 function parseHeight(v) {
   if (!v) return null; v = String(v).trim();
   const ft = v.match(/^(\d+)\s*'\s*(?:(\d+)\s*")?$/);
@@ -151,36 +151,77 @@ function parseWeight(v) {
   if (!v) return null; const n = parseFloat(String(v).replace(',', '.'));
   if (isNaN(n)) return null; return /lbs?|st\b/.test(v) ? null : n;
 }
-async function fetchOsm(pos) {
-  if (osmBusy) return; osmBusy = true;
-  const R = 15000, a = `(around:${R},${pos.lat.toFixed(5)},${pos.lon.toFixed(5)})`;
-  const q = `[out:json][timeout:30];(node["highway"="speed_camera"]${a};way["highway"]["maxheight"]${a};way["highway"]["maxweight"]${a};);out geom;`;
-  info('Lade Blitzer und Durchfahrtshöhen …');
+/* Zwei getrennte, leichte Abfragen: Blitzer (25 km) und Engstellen (10 km).
+   Mehrere Server, Zeitlimit je Server, Ergebnis wird auf dem Gerät gespeichert. */
+let osmStatus = load('osmStatus', 'Noch nicht geladen.');
+function setOsmStatus(t) { osmStatus = t; save('osmStatus', t); const el = $('osmStatus'); if (el) el.textContent = t; }
+async function overpass(q) {
+  const errs = [];
   for (const url of OVERPASS) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
     try {
-      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ctl.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
-      cams = []; restr = [];
-      for (const e of j.elements || []) {
-        const tg = e.tags || {};
-        if (e.type === 'node') {
-          cams.push({ id: 'cam' + e.id, lat: e.lat, lon: e.lon, maxspeed: tg.maxspeed || '', dir: tg.direction || '' });
-        } else if (e.geometry) {
-          restr.push({ id: 'way' + e.id, pts: e.geometry.map(g => ({ lat: g.lat, lon: g.lon })), h: parseHeight(tg.maxheight), w: parseWeight(tg.maxweight), name: tg.name || tg.ref || '' });
-        }
-      }
-      lastOsmFetch = { lat: pos.lat, lon: pos.lon };
-      renderCams(); renderRestrictions();
-      info(`${cams.length} feste Blitzer · ${restrictive().length} Engstellen für deinen Bus im Umkreis von 15 km`);
-      setTimeout(() => { if ($('mapInfo').textContent.startsWith(cams.length + ' feste')) info(''); }, 8000);
-      osmBusy = false; return;
-    } catch (err) { /* nächsten Server versuchen */ }
+      if (j.remark && /runtime error|timed out/i.test(j.remark) && !(j.elements || []).length) throw new Error('Server überlastet');
+      return { j, host: new URL(url).host };
+    } catch (e) { errs.push(new URL(url).host + ': ' + (e.name === 'AbortError' ? 'Zeitüberschreitung' : e.message)); }
+    finally { clearTimeout(timer); }
   }
-  info('Blitzer-/Höhendaten gerade nicht erreichbar. Neuer Versuch beim Weiterfahren.');
-  lastOsmFetch = null; osmBusy = false;
-  setTimeout(() => { if (me && !lastOsmFetch) fetchOsm(me); }, 60000);
+  throw new Error(errs.join(' · '));
 }
+let camStore = load('cams', {});           // id -> Blitzer, über Fahrten hinweg gespeichert
+cams = Object.values(camStore);
+async function fetchOsm(pos) {
+  if (osmBusy) return; osmBusy = true;
+  const ll = `${pos.lat.toFixed(5)},${pos.lon.toFixed(5)}`;
+  info('Lade Blitzer …');
+  let camOk = false;
+  try {
+    const { j, host } = await overpass(`[out:json][timeout:25];node["highway"="speed_camera"](around:25000,${ll});out;`);
+    for (const e of j.elements || []) {
+      const tg = e.tags || {};
+      camStore['cam' + e.id] = { id: 'cam' + e.id, lat: e.lat, lon: e.lon, maxspeed: tg.maxspeed || '', dir: tg.direction || '' };
+    }
+    const keys = Object.keys(camStore);
+    if (keys.length > 5000) for (const k of keys.slice(0, keys.length - 5000)) delete camStore[k];
+    save('cams', camStore); cams = Object.values(camStore); renderCams();
+    camOk = true;
+    const near = cams.filter(c => dist(pos, c) < 25000).length;
+    setOsmStatus(`${fmtTime(Date.now())}: ${near} feste Blitzer im Umkreis von 25 km geladen (${host}).`);
+    info(`${near} feste Blitzer im Umkreis von 25 km`);
+    lastOsmFetch = { lat: pos.lat, lon: pos.lon };
+  } catch (e) {
+    setOsmStatus(`${fmtTime(Date.now())}: Blitzer konnten nicht geladen werden. ${e.message}`);
+    info(cams.length ? 'Blitzer-Server nicht erreichbar, zeige gespeicherte Blitzer.' : 'Blitzer-Server nicht erreichbar. Neuer Versuch in 1 Minute.');
+  }
+  try {
+    const a = `(around:10000,${ll})`;
+    const { j } = await overpass(`[out:json][timeout:25];(way["highway"]["maxheight"]${a};way["highway"]["maxweight"]${a};);out geom;`);
+    restr = [];
+    for (const e of j.elements || []) {
+      const tg = e.tags || {};
+      if (e.geometry) restr.push({ id: 'way' + e.id, pts: e.geometry.map(g => ({ lat: g.lat, lon: g.lon })), h: parseHeight(tg.maxheight), w: parseWeight(tg.maxweight), name: tg.name || tg.ref || '' });
+    }
+    renderRestrictions();
+    if (restrictive().length) info(`${restrictive().length} Engstellen für deinen Bus im Umkreis von 10 km`);
+  } catch { /* Engstellen beim nächsten Mal */ }
+  setTimeout(() => { if (/^\d+ (feste|Engstellen)/.test($('mapInfo').textContent)) info(''); }, 8000);
+  osmBusy = false;
+  if (!camOk) { lastOsmFetch = null; setTimeout(() => { if (!lastOsmFetch) fetchOsm(me || pos); }, 60000); }
+}
+// Auch ohne GPS: Blitzer für den sichtbaren Kartenausschnitt laden, wenn man hineinzoomt
+let areaTimer = null;
+map.on('moveend', () => {
+  clearTimeout(areaTimer);
+  areaTimer = setTimeout(() => {
+    if (map.getZoom() < 10) return;
+    const c = map.getCenter(), pos = { lat: c.lat, lon: c.lng };
+    if (watchId !== null && me) return;            // während der Fahrt lädt das GPS
+    if (lastOsmFetch && dist(lastOsmFetch, pos) < 12000) return;
+    fetchOsm(pos);
+  }, 800);
+});
 function renderCams() {
   layers.cam.clearLayers();
   for (const c of cams) L.marker([c.lat, c.lon], { icon: icon('cam', c.maxspeed || 'B') }).bindPopup(`<b>Fester Blitzer</b>${c.maxspeed ? '<br>Limit ' + esc(c.maxspeed) : ''}`).addTo(layers.cam);
@@ -233,6 +274,11 @@ document.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', (
   info(REP[b.dataset.r].label + ' gespeichert.');
 }));
 $('sClearReports').addEventListener('click', () => { reports = []; renderReports(); });
+$('osmStatus').textContent = osmStatus;
+$('osmReload').addEventListener('click', () => {
+  const c = map.getCenter(), pos = me || { lat: c.lat, lon: c.lng };
+  lastOsmFetch = null; setOsmStatus('Lade …'); fetchOsm(pos);
+});
 
 /* ---------- Warnlogik ---------- */
 let active = null;                 // aktuell angezeigte Warnung
@@ -478,10 +524,10 @@ $('tImport').addEventListener('click', () => {
 });
 
 /* ---------- Start ---------- */
-renderReports(); renderTraffic(); renderTour(); renderDrive();
+renderCams(); renderReports(); renderTraffic(); renderTour(); renderDrive();
 if (traffic.roads.length && Date.now() - traffic.t > 5 * MIN) loadTraffic();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Für Tests: window.__nl erlaubt das Einspeisen einer Position
-window.__nl = { onPos, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, onPos, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
