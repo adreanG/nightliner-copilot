@@ -31,6 +31,12 @@
     </div>
     <div id="alert" hidden></div>
     <button id="destBtn" class="primary">Ziel</button>
+    <div id="sideBar">
+      <button id="overBtn" class="navonly">Gesamtstrecke</button>
+      <button id="altBtn" class="navonly">Alternativen</button>
+      <button id="posBtn">Position</button>
+    </div>
+    <div id="altPanel" hidden><ul id="altList"></ul></div>
     <div id="speedBox">
       <div id="secBox" hidden></div>
       <div id="limitSign" hidden><span id="limitVal"></span></div>
@@ -151,7 +157,7 @@
       <button id="osmReload">Blitzer live abgleichen</button>
       <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
       <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen, Routen) · Karte: OpenFreeMap · Routing: Valhalla/FOSSGIS · Suche: Photon/Nominatim · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
-      <p class="muted small">Version 2.4</p>
+      <p class="muted small">Version 2.5</p>
     </div>
   </section>
 </main>
@@ -166,10 +172,21 @@
 
 <dialog id="destDlg">
   <h3>Wohin geht's?</h3>
-  <form id="destForm"><input id="destQ" placeholder="Adresse, Venue oder Stadt" autocomplete="off" enterkeyhint="search"></form>
+  <form id="destForm"><input id="destQ" placeholder="Adresse, Venue, Stadt oder Koordinaten" autocomplete="off" enterkeyhint="search"></form>
   <ul id="destList" class="list"></ul>
   <p class="muted small">Route für deinen Bus: <span id="destVeh"></span>. Ändern unter „Mehr“.</p>
   <button id="destCancel" class="ghost">Abbrechen</button>
+</dialog>
+
+<dialog id="posDlg">
+  <h3>Deine Position</h3>
+  <p class="coord" id="posDec"></p>
+  <p class="muted" id="posDms"></p>
+  <p class="muted small" id="posAcc"></p>
+  <div class="row"><button id="posCopy" class="primary">Koordinaten kopieren</button></div>
+  <p><a id="posMaps" href="#" target="_blank" rel="noopener">In Google Maps öffnen</a></p>
+  <p class="muted small">Tipp: Koordinaten von der Venue kannst du bei „Ziel“ direkt eingeben, z. B. 53.5503, 9.9937.</p>
+  <button id="posClose" class="ghost">Schließen</button>
 </dialog>
 
 <dialog id="repDlg">

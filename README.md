@@ -17,6 +17,10 @@ sonst erlaubt das Handy kein GPS. Kostenlos und ohne Programmierkenntnisse geht 
   deinen Bus berechnet: Länge, Höhe und Gewicht laut „Mehr“, enge Straßen und Abbiegen werden gemieden.
   **Eigene Wegpunkte:** lange auf die Karte drücken → „Hier entlang fahren“. Die Route führt dann dort
   durch (ohne Stopp). Wegpunkte lassen sich verschieben (gedrückt halten und ziehen) oder antippen und entfernen.
+  **Gesamtstrecke / Zurück zu GPS:** Knopf rechts auf der Karte wechselt zwischen Übersicht und Fahransicht.
+  **Alternativen:** zeigt bis zu zwei andere Strecken (grau, Nummer 2 und 3) mit Zeit und Kilometern zum Auswählen.
+  **Koordinaten:** „Position“ zeigt deine Koordinaten zum Kopieren; bei „Ziel“ kannst du Koordinaten eingeben
+  (z. B. 53.5503, 9.9937 oder 53°33'01"N 9°59'37"E).
   Mit Abbiegepfeil, Entfernung, Ankunftszeit, Sprachansagen und automatischer Neuberechnung.
 - **Tempo-Anzeige** auf der Karte: deine Geschwindigkeit und ein Schild mit dem erlaubten Tempo der Straße,
   gedeckelt durch die Bus-Höchstgeschwindigkeit (Standard 100 km/h, unter „Mehr“). Zu schnell: rote Anzeige und Warnton.

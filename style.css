@@ -160,3 +160,30 @@ body.navigating #alert,body.navigating #mapInfo{bottom:calc(3.5rem + 26px + 5.2r
 .here button{margin:0;font-weight:700}
 .here button:first-child{background:#7b2ff7!important;color:#fff!important;border-color:#7b2ff7!important}
 .nb-sub{flex-wrap:wrap}
+
+/* Seitenknöpfe rechts */
+#sideBar{position:absolute;right:10px;top:calc(10px + 3rem + 12px);z-index:5;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+#sideBar button{min-height:44px;padding:6px 12px;font-size:clamp(14px,.85rem,17px);font-weight:700;background:rgba(11,16,32,.9);color:#fff;border-color:rgba(255,255,255,.25);box-shadow:0 3px 10px rgba(0,0,0,.4);white-space:nowrap}
+#sideBar .navonly{display:none}
+body.navigating #sideBar{top:calc(10.5rem + 20px)}
+body.navigating #sideBar .navonly{display:block}
+#overBtn{background:#3d8bff!important;border-color:#3d8bff!important}
+.altLbl{background:#fff;color:#111;border:2px solid #7d8597;border-radius:12px;padding:6px 10px;display:flex;flex-direction:column;align-items:flex-start;line-height:1.2;box-shadow:0 3px 10px rgba(0,0,0,.4);min-height:0;font-size:14px;cursor:pointer}
+.altLbl b{font-size:17px}
+.altLbl span:last-child{color:#3d8bff;font-weight:700;margin-top:2px}
+.coord{font-size:1.5rem;font-weight:800;user-select:all;-webkit-user-select:all;margin:4px 0}
+#posDlg a{color:#7fb2ff}
+#mapInfo,#alert{pointer-events:none}
+.altLbl.maplibregl-marker{z-index:20}
+
+.altNum{width:32px;height:32px;border-radius:50%;background:#7d8597;color:#fff;border:3px solid #fff;display:grid;place-items:center;font:800 15px/1 system-ui;box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:pointer}
+#altPanel{position:absolute;left:8px;right:8px;bottom:calc(3.5rem + 22px);z-index:8;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:6px 10px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#altPanel[hidden]{display:none}
+#altList{list-style:none;margin:0;padding:0}
+#altList li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:.95rem}
+#altList li:last-child{border-bottom:0}
+#altList b{display:inline-grid;place-items:center;width:1.7rem;height:1.7rem;border-radius:50%;background:#7d8597;color:#fff}
+#altList b.cur{background:#3d8bff}
+#altList button{min-height:42px;padding:4px 14px;flex:none}
+.slower{color:#ff8a8a}.faster{color:#7ee2a8}
+.slower,.faster{white-space:nowrap}
