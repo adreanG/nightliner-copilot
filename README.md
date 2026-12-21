@@ -15,6 +15,8 @@ sonst erlaubt das Handy kein GPS. Kostenlos und ohne Programmierkenntnisse geht 
 ## Was die App kann
 - **Bus-Navigation**: Tippe auf „Ziel“ oder im Tourplan auf „Bus-Navi“. Die Route wird für
   deinen Bus berechnet: Länge, Höhe und Gewicht laut „Mehr“, enge Straßen und Abbiegen werden gemieden.
+  **Eigene Wegpunkte:** lange auf die Karte drücken → „Hier entlang fahren“. Die Route führt dann dort
+  durch (ohne Stopp). Wegpunkte lassen sich verschieben (gedrückt halten und ziehen) oder antippen und entfernen.
   Mit Abbiegepfeil, Entfernung, Ankunftszeit, Sprachansagen und automatischer Neuberechnung.
 - **Tempo-Anzeige** auf der Karte: deine Geschwindigkeit und ein Schild mit dem erlaubten Tempo der Straße,
   gedeckelt durch die Bus-Höchstgeschwindigkeit (Standard 100 km/h, unter „Mehr“). Zu schnell: rote Anzeige und Warnton.

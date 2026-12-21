@@ -153,3 +153,10 @@ body.navigating #alert,body.navigating #mapInfo{bottom:calc(3.5rem + 26px + 5.2r
 #secBox span b{font-size:1.4rem}
 #secBox.over{background:#e3001b;color:#fff}
 .mk.sec{background:#ffb020;border-radius:8px;width:36px;font-size:12px}
+
+/* Wegpunkte */
+.via{width:34px;height:34px;border-radius:50% 50% 50% 0;transform-origin:center;background:#7b2ff7;color:#fff;border:3px solid #fff;display:grid;place-items:center;font:800 15px/1 system-ui;box-shadow:0 3px 10px rgba(0,0,0,.5);cursor:grab}
+.here{display:flex;flex-direction:column;gap:6px;min-width:11rem}
+.here button{margin:0;font-weight:700}
+.here button:first-child{background:#7b2ff7!important;color:#fff!important;border-color:#7b2ff7!important}
+.nb-sub{flex-wrap:wrap}

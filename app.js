@@ -110,7 +110,7 @@ function ensureLayers() {
 }
 map.on('style.load', ensureLayers);
 let follow = true;
-map.on('dragstart', () => { follow = false; });
+map.on('dragstart', () => { follow = false; editTouched = true; });
 map.on('error', e => { if (!navigator.onLine) info('Offline: Karte nicht verfügbar, Warnungen laufen weiter.'); });
 $('centerBtn').addEventListener('click', () => { follow = true; if (me) followMe(true); });
 function followMe(force) {
@@ -544,7 +544,7 @@ function sectionUpdate() {
 
 /* ---------- Bus-Navigation (Valhalla, Lkw/Bus-Profil) ---------- */
 const VALHALLA = 'https://valhalla1.openstreetmap.de/route';
-let nav = null;   // { dest, pts, cum, total, time, mans, idx, said:Set, off, lastRoute }
+let nav = null, editTouched = false;   // { dest, pts, cum, total, time, mans, idx, said:Set, off, lastRoute }
 function decode6(str) {
   const out = []; let i = 0, lat = 0, lon = 0;
   while (i < str.length) {
@@ -568,7 +568,7 @@ async function valhalla(path, body, ms = 30000) {
   } finally { clearTimeout(t); }
 }
 // costing 'truck' (Lkw-Profil, beachtet alles inkl. Lkw-Verbote) oder 'bus' (ignoriert Lkw-Verbote)
-async function requestRoute(from, to, costing = 'truck', exclude = []) {
+async function requestRoute(from, to, costing = 'truck', exclude = [], vias = []) {
   const loc0 = { lat: from.lat, lon: from.lon };
   if (from.heading != null && from.speed > 3) { loc0.heading = Math.round(from.heading); loc0.heading_tolerance = 45; }
   const o = {
@@ -577,7 +577,7 @@ async function requestRoute(from, to, costing = 'truck', exclude = []) {
   };
   if (costing === 'truck') Object.assign(o, { length: busL(), weight: busW(), axle_load: 11.5, use_truck_route: 1 });
   if (set.sAvoidSmall) Object.assign(o, { maneuver_penalty: 40, service_penalty: 90, gate_penalty: 600, private_access_penalty: 600 });
-  const body = { locations: [loc0, { lat: to.lat, lon: to.lon }], costing, costing_options: { [costing]: o }, units: 'kilometers', language: 'de-DE', directions_options: { units: 'kilometers', language: 'de-DE' } };
+  const body = { locations: [loc0, ...vias.map(v => ({ lat: v.lat, lon: v.lon, type: 'through' })), { lat: to.lat, lon: to.lon }], costing, costing_options: { [costing]: o }, units: 'kilometers', language: 'de-DE', directions_options: { units: 'kilometers', language: 'de-DE' } };
   if (exclude.length) body.exclude_locations = exclude;
   const j = await valhalla('route', body);
   if (!j.trip) throw new Error('keine Route');
@@ -607,8 +607,8 @@ function wayProblem(t, forward, nearEnds) {
   return null;
 }
 async function checkBusRoute(trip) {
-  const leg = trip.legs[0];
-  const tr = await valhalla('trace_attributes', { encoded_polyline: leg.shape, shape_match: 'edge_walk', costing: 'bus',
+  const pts = tripGeo(trip).pts;
+  const tr = await valhalla('trace_attributes', { shape: pts.map(p => ({ lat: p.lat, lon: p.lon })), shape_match: 'edge_walk', costing: 'bus',
     filters: { attributes: ['edge.way_id', 'edge.forward', 'edge.begin_shape_index', 'edge.end_shape_index', 'edge.length'], action: 'include' } }, 20000);
   const edges = tr.edges || []; if (!edges.length) throw new Error('Prüfung nicht möglich');
   const ids = [...new Set(edges.map(e => e.way_id))];
@@ -618,7 +618,7 @@ async function checkBusRoute(trip) {
     if (!r.ok) throw new Error('OSM ' + r.status);
     for (const w of (await r.json()).elements) tags[w.id] = w.tags || {};
   }
-  const pts = decode6(leg.shape), total = edges.reduce((s, e) => s + (e.length || 0), 0) * 1000;
+  const total = edges.reduce((s, e) => s + (e.length || 0), 0) * 1000;
   let run = 0; const bad = [];
   for (const e of edges) {
     const len = (e.length || 0) * 1000, nearEnds = run < 700 || total - run - len < 700; run += len;
@@ -628,14 +628,14 @@ async function checkBusRoute(trip) {
   return bad;
 }
 // Beste erlaubte Route für den Bus finden
-async function planRoute(from, to) {
-  const truckP = requestRoute(from, to, 'truck');
+async function planRoute(from, to, vias = []) {
+  const truckP = requestRoute(from, to, 'truck', [], vias);
   if (!set.sBusExempt) return { trip: await truckP, how: 'Lkw-Profil' };
   let truck = null; try { truck = await truckP; } catch {}
   try {
     const exclude = [];
     for (let round = 0; round < 4; round++) {
-      const bus = await requestRoute(from, to, 'bus', exclude);
+      const bus = await requestRoute(from, to, 'bus', exclude, vias);
       // nur lohnend, wenn deutlich schneller als die Lkw-Route
       if (truck && bus.summary.time > truck.summary.time * 0.97) return { trip: truck, how: 'Lkw-Profil' };
       const bad = await checkBusRoute(bus);
@@ -645,14 +645,28 @@ async function planRoute(from, to) {
     }
   } catch (e) { /* Prüfung fehlgeschlagen: sichere Lkw-Route nehmen */ }
   if (truck) return { trip: truck, how: 'Lkw-Profil' };
-  return { trip: await requestRoute(from, to, 'truck'), how: 'Lkw-Profil' };
+  return { trip: await requestRoute(from, to, 'truck', [], vias), how: 'Lkw-Profil' };
+}
+function tripGeo(trip) {
+  const pts = [], mans = [];
+  trip.legs.forEach((leg, li) => {
+    const p = decode6(leg.shape), off = pts.length ? pts.length - 1 : 0;
+    if (pts.length) p.shift();
+    pts.push(...p);
+    for (const m of leg.maneuvers) {
+      if (li < trip.legs.length - 1 && (m.type === 4 || m.type === 5 || m.type === 6)) continue;
+      if (li > 0 && (m.type === 1 || m.type === 2 || m.type === 3)) continue;
+      mans.push({ ...m, begin_shape_index: m.begin_shape_index + off });
+    }
+  });
+  return { pts, mans };
 }
 function buildNav(trip, dest) {
-  const leg = trip.legs[0], pts = decode6(leg.shape), cum = [0];
+  const g = tripGeo(trip), pts = g.pts, cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
-  return { dest, pts, cum, total: cum[cum.length - 1], time: trip.summary.time, mans: leg.maneuvers, idx: 0, said: new Set(), off: 0, lastRoute: Date.now(), along: 0 };
+  return { dest, pts, cum, total: cum[cum.length - 1], time: trip.summary.time, mans: g.mans, idx: 0, said: new Set(), off: 0, lastRoute: Date.now(), along: 0 };
 }
-async function startNav(dest) {
+async function startNav(dest, vias = [], keepView = false) {
   if (watchId === null) $('startBtn').click();
   const from = me || await new Promise(res => {
     let n = 0; const iv = setInterval(() => { if (me || ++n > 60) { clearInterval(iv); res(me); } }, 500);
@@ -660,20 +674,24 @@ async function startNav(dest) {
   if (!from) { info('Kein Standort – Navigation nicht möglich. Bitte GPS prüfen.'); return; }
   info('Berechne Bus-Route …');
   try {
-    const plan = await planRoute(from, dest), trip = plan.trip;
+    const plan = await planRoute(from, dest, vias), trip = plan.trip;
     nav = buildNav(trip, dest);
-    nav.how = plan.how;
+    nav.how = plan.how; nav.vias = vias; renderVias();
     document.body.classList.add('navigating'); $('navBanner').hidden = false;
     setLines('route', [nav.pts.map(p => [p.lon, p.lat])]);
     const lats = nav.pts.map(p => p.lat), lons = nav.pts.map(p => p.lon);
     follow = false;
-    map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 60, pitch: 0, bearing: 0, duration: 800 });
-    setTimeout(() => { follow = true; followMe(true); }, 3500);
+    if (!keepView) {
+      editTouched = false;
+      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: { top: 170, bottom: 120, left: 40, right: 40 }, pitch: 0, bearing: 0, duration: 800 });
+      if (!vias.length) setTimeout(() => { if (!editTouched) { follow = true; followMe(true); } }, 6000);
+    }
     navUpdate();
     const km = (nav.total / 1000).toFixed(nav.total > 10000 ? 0 : 1).replace('.', ',');
     say(`Route berechnet. ${km} Kilometer, etwa ${fmtSpoken(nav.time)}.`, false);
-    info(plan.saved > 0 ? `Bus-Route: ${plan.saved} min schneller, weil Lkw-Verbote für Busse nicht gelten.` : '');
-    setTimeout(() => { if (/^Bus-Route/.test($('mapInfo').textContent)) info(''); }, 9000);
+    info(plan.saved > 0 ? `Bus-Route: ${plan.saved} min schneller, weil Lkw-Verbote für Busse nicht gelten.`
+      : keepView ? '' : 'Tipp: Lange auf die Karte drücken, um einen Wegpunkt zu setzen.');
+    setTimeout(() => { if (/^(Bus-Route|Tipp)/.test($('mapInfo').textContent)) info(''); }, 9000);
     save('lastDest', dest);
   } catch (e) {
     const m = String(e.message || '');
@@ -684,7 +702,7 @@ async function startNav(dest) {
 }
 function fmtSpoken(sec) { const h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60); return (h ? h + (h === 1 ? ' Stunde ' : ' Stunden ') : '') + m + ' Minuten'; }
 function stopNav() {
-  nav = null; document.body.classList.remove('navigating'); $('navBanner').hidden = true;
+  nav = null; document.body.classList.remove('navigating'); $('navBanner').hidden = true; renderVias();
   setLines('route', []); map.easeTo({ pitch: set.s3d ? 50 : 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 }
 $('navStop').addEventListener('click', stopNav);
@@ -709,6 +727,7 @@ function navUpdate() {
   if (best > Math.max(45, (me.acc || 0) * 1.5)) {
     if (++nav.off >= 3 && Date.now() - nav.lastRoute > 12000) { reroute(); }
   } else { nav.off = 0; nav.idx = bi; nav.along = bAlong; }
+  for (const v of nav.vias || []) if (!v.passed && dist(me, v) < 80) { v.passed = true; renderVias(); }
   const along = nav.along, rest = Math.max(0, nav.total - along);
   // nächstes Manöver
   const m = nav.mans.find(x => nav.cum[Math.min(x.begin_shape_index, nav.cum.length - 1)] > along + 3) || nav.mans[nav.mans.length - 1];
@@ -738,13 +757,79 @@ async function reroute() {
   if (rerouting || !nav) return; rerouting = true; nav.lastRoute = Date.now();
   info('Neue Route wird berechnet …');
   try {
-    const plan = await planRoute(me, nav.dest);
-    nav = buildNav(plan.trip, nav.dest); nav.how = plan.how;
+    const vias = (nav.vias || []).filter(v => !v.passed);
+    const plan = await planRoute(me, nav.dest, vias);
+    nav = buildNav(plan.trip, nav.dest); nav.how = plan.how; nav.vias = vias; renderVias();
     setLines('route', [nav.pts.map(p => [p.lon, p.lat])]);
     info(''); say('Route neu berechnet.', false);
   } catch (e) { info('Neuberechnung fehlgeschlagen: ' + e.message); }
   rerouting = false;
 }
+
+/* ---------- Eigene Wegpunkte: Route so fahren, wie du willst ---------- */
+let viaMarkers = [];
+function renderVias() {
+  viaMarkers.splice(0).forEach(m => m.remove());
+  const vs = nav ? (nav.vias || []).filter(v => !v.passed) : [];
+  vs.forEach((v, i) => {
+    const el = document.createElement('div'); el.className = 'via'; el.textContent = i + 1;
+    const m = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([v.lon, v.lat])
+      .setPopup(new maplibregl.Popup({ offset: 20 }).setHTML(`<b>Wegpunkt ${i + 1}</b><br>Zum Verschieben gedrückt halten und ziehen.<br><button data-viadel="${i}">Entfernen</button>`))
+      .addTo(map);
+    m.on('dragend', () => { const p = m.getLngLat(); v.lat = p.lat; v.lon = p.lng; recalcWithVias(); });
+    viaMarkers.push(m);
+  });
+  $('viaClear').hidden = !vs.length;
+  $('viaClear').textContent = vs.length === 1 ? '1 Wegpunkt löschen' : vs.length + ' Wegpunkte löschen';
+}
+// Wegpunkte in Fahrreihenfolge bringen: nach ihrer Lage entlang der aktuellen Route
+function orderVias(vias) {
+  if (!nav) return vias;
+  const pos = v => { let bi = 0, bd = Infinity; for (let i = 0; i < nav.pts.length; i += 2) { const d = dist(v, nav.pts[i]); if (d < bd) { bd = d; bi = i; } } return nav.cum[bi]; };
+  return vias.map(v => ({ v, a: pos(v) })).sort((x, y) => x.a - y.a).map(x => x.v);
+}
+let recalcBusy = false;
+async function recalcWithVias(newVia) {
+  if (!nav || recalcBusy) return; recalcBusy = true; editTouched = true; follow = false;
+  let vias = (nav.vias || []).filter(v => !v.passed);
+  if (newVia) vias = orderVias([...vias, newVia]);
+  info('Route über deine Wegpunkte wird berechnet …');
+  const dest = nav.dest;
+  try { await startNav(dest, vias, true); }
+  finally { recalcBusy = false; }
+}
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-viadel]');
+  if (d && nav) { const vs = (nav.vias || []).filter(v => !v.passed); vs.splice(+d.dataset.viadel, 1); nav.vias = vs; recalcWithVias(); return; }
+  const h = e.target.closest('[data-here]');
+  if (h) {
+    const p = { lat: +h.dataset.lat, lon: +h.dataset.lon }; pressPopup?.remove();
+    if (h.dataset.here === 'via') recalcWithVias(p); else startNav({ ...p, name: 'Kartenpunkt' });
+  }
+});
+$('viaClear').addEventListener('click', () => { if (nav) { nav.vias = []; recalcWithVias(); } });
+// langes Drücken auf die Karte (Finger) oder Rechtsklick (Computer)
+let pressPopup = null, pressTimer = null, pressStart = null;
+function offerPoint(ll) {
+  pressPopup?.remove();
+  const btns = nav
+    ? `<button data-here="via" data-lat="${ll.lat}" data-lon="${ll.lng}">Hier entlang fahren</button><button data-here="dest" data-lat="${ll.lat}" data-lon="${ll.lng}">Neues Ziel hier</button>`
+    : `<button data-here="dest" data-lat="${ll.lat}" data-lon="${ll.lng}">Ziel hier</button>`;
+  pressPopup = new maplibregl.Popup({ offset: 8, closeOnClick: true }).setLngLat(ll).setHTML(`<div class="here">${btns}</div>`).addTo(map);
+  if (navigator.vibrate) navigator.vibrate(30);
+}
+const mc = map.getCanvasContainer();
+mc.addEventListener('touchstart', e => {
+  if (e.touches.length !== 1) { clearTimeout(pressTimer); return; }
+  const t = e.touches[0], r = mc.getBoundingClientRect();
+  pressStart = { x: t.clientX, y: t.clientY };
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(() => offerPoint(map.unproject([t.clientX - r.left, t.clientY - r.top])), 600);
+}, { passive: true });
+mc.addEventListener('touchmove', e => { const t = e.touches[0]; if (!pressStart || Math.hypot(t.clientX - pressStart.x, t.clientY - pressStart.y) > 10) clearTimeout(pressTimer); }, { passive: true });
+mc.addEventListener('touchend', () => clearTimeout(pressTimer));
+map.on('contextmenu', e => offerPoint(e.lngLat));
+
 /* Zielsuche: Photon, Ersatz Nominatim */
 async function geocode(q) {
   const near = me ? `&lat=${me.lat.toFixed(3)}&lon=${me.lon.toFixed(3)}` : '';
@@ -1004,5 +1089,5 @@ if (traffic.roads.length && Date.now() - traffic.t > 5 * MIN) loadTraffic();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Für Tests: window.__nl erlaubt das Einspeisen einer Position
-window.__nl = { map, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
