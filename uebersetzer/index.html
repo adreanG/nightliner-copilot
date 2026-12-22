@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sprach-Dolmetscher</title>
+<meta name="theme-color" content="#0f1b2d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dolmetscher">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <b>Dolmetscher</b>
+  <div class="pairs" id="pairs">
+    <button data-pair="en">Deutsch ⇄ Englisch</button>
+    <button data-pair="tr">Deutsch ⇄ Türkisch</button>
+  </div>
+</header>
+
+<main id="chat" aria-live="polite">
+  <div id="empty">
+    <p class="big">Tippe unten auf deine Sprache und sprich.</p>
+    <p>Die Übersetzung erscheint hier und wird laut vorgelesen. Danach tippt dein Gegenüber auf seine Sprache und antwortet.</p>
+  </div>
+</main>
+
+<div id="live" hidden><span id="liveLang"></span><span id="liveText"></span></div>
+
+<footer>
+  <div class="typeRow">
+    <textarea id="typed" rows="1" placeholder="Oder tippen bzw. Tastatur-Mikrofon nutzen …"></textarea>
+    <button id="sendDe" class="send">DE →</button>
+    <button id="sendOther" class="send">→ DE</button>
+  </div>
+  <div class="mics">
+    <button id="micDe" class="mic de"><span class="lang">Deutsch</span><span class="hint">tippen &amp; sprechen</span></button>
+    <button id="micOther" class="mic other"><span class="lang" id="otherName">English</span><span class="hint" id="otherHint">tap &amp; speak</span></button>
+  </div>
+  <div class="tools">
+    <label class="sw"><input type="checkbox" id="autoSpeak" checked> Übersetzung vorlesen</label>
+    <button id="clear" class="ghost">Verlauf löschen</button>
+  </div>
+</footer>
+
+<div id="show" hidden><p id="showText"></p><p class="muted" id="showOrig"></p><button id="showClose">Schließen</button></div>
+
+<script src="app.js"></script>
+</body>
+</html>
