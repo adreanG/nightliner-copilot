@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Cafés, Restaurants und Freizeitorte mit WLAN in Laufweite">
+<title>WLAN in Laufweite</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%230b6b5d' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M4 13a17 17 0 0 1 24 0M9 19a10 10 0 0 1 14 0'/%3E%3Ccircle cx='16' cy='25' r='1.5'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#f3f6f5;--card:#fff;--ink:#14211f;--soft:#56655f;--line:#d5dedb;--acc:#0b6b5d;--on:#fff;--tint:#dff0ec;--warn:#8a4b00}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1716;--card:#182321;--ink:#e8f0ed;--soft:#a0b1ab;--line:#2d3b38;--acc:#6fd3c0;--on:#08221d;--tint:#1d3a35;--warn:#f0b56b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:640px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom))}
+[hidden]{display:none!important}
+h1{font-size:1.75rem;line-height:1.15;letter-spacing:-.02em;margin:0 0 16px}
+h2{font-size:1.125rem;margin:0 0 4px}
+h3{font-size:1.05rem;line-height:1.3;margin:0;overflow-wrap:anywhere}
+p{margin:0 0 12px}
+.soft{color:var(--soft);font-size:.9rem}
+button,.btn,input,select{font:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 14px}
+button,.btn{cursor:pointer;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.main{background:var(--acc);border-color:var(--acc);color:var(--on)}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select{width:100%;min-width:0}
+label{display:block;font-weight:600;font-size:.9rem;margin-bottom:12px}
+label input,label select{margin-top:4px;font-weight:400;font-size:1rem}
+nav{display:flex;border-bottom:1px solid var(--line);margin-bottom:20px;gap:24px}
+nav button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:8px 0;color:var(--soft)}
+nav button[aria-pressed=true]{color:var(--ink);border-color:var(--acc)}
+#locate{width:100%;min-height:52px}
+form.search{display:flex;gap:8px;margin:10px 0 16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.chips button{font-weight:500;padding:6px 14px;border-radius:22px}
+.chips button[aria-pressed=true]{background:var(--tint);border-color:var(--acc)}
+#status{margin:16px 0 8px;min-height:1.4em}
+#status.err{color:var(--warn)}
+ul{list-style:none;margin:0;padding:0}
+.place{display:grid;grid-template-columns:62px minmax(0,1fr);gap:12px;padding:16px 0;border-top:1px solid var(--line)}
+.min{text-align:center;font-size:1.7rem;font-weight:700;line-height:1;color:var(--acc);font-variant-numeric:tabular-nums}
+.min small{display:block;font-size:.75rem;font-weight:500;color:var(--soft);margin-top:4px}
+.net{margin:6px 0 0;overflow-wrap:anywhere}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.acts>*{font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+code{font:.95em ui-monospace,Menlo,monospace;user-select:all;-webkit-user-select:all}
+dialog{border:0;border-radius:16px;background:var(--card);color:var(--ink);width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:20px}
+dialog::backdrop{background:rgba(5,15,13,.6)}
+#qr{background:#fff;border-radius:10px;padding:8px;width:min(230px,70vw);margin:14px auto}
+#qr svg{display:block;width:100%;height:auto}
+dialog ol{padding-left:20px;margin:8px 0 14px}
+footer{margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+<h1>WLAN in Laufweite</h1>
+<nav aria-label="Ansicht">
+  <button id="tabFind" aria-pressed="true">Orte finden</button>
+  <button id="tabMine" aria-pressed="false">Meine Netze</button>
+</nav>
+
+<section id="find">
+  <button id="locate" class="main">Orte um mich herum suchen</button>
+  <form class="search" id="search">
+    <input id="q" type="search" aria-label="Ort oder Adresse" placeholder="Oder Ort, z. B. Lauf" required>
+    <button>Suchen</button>
+  </form>
+  <div class="chips" id="radius" role="group" aria-label="Gehzeit"></div>
+  <div class="chips" id="kinds" role="group" aria-label="Art des Ortes"></div>
+  <p id="status" role="status" class="soft">Dein Standort wird nur für die Suche an OpenStreetMap-Server geschickt.</p>
+  <ul id="list"></ul>
+</section>
+
+<section id="mine" hidden>
+  <p>Trag das Passwort einmal ein, zum Beispiel vom Aushang im Café. Danach verbindest du dich ohne Abtippen.</p>
+  <button id="add" class="main">Netz hinzufügen</button>
+  <div id="nets" style="margin-top:16px"></div>
+  <div id="allBox" class="card" hidden>
+    <h2>iPhone: alle Netze auf einmal</h2>
+    <p class="soft">Ein Profil mit allen gespeicherten Netzen. Einmal installiert, verbindet sich das iPhone in Reichweite von selbst.</p>
+    <button id="all">Profil laden</button>
+  </div>
+  <p class="soft">Die Passwörter liegen unverschlüsselt nur in diesem Browser und werden nirgends hochgeladen. Speichere nur Netze, die du nutzen darfst.</p>
+</section>
+
+<footer class="soft">Ortsdaten: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a>. Angaben können veraltet sein.</footer>
+</main>
+
+<dialog id="edit" aria-labelledby="editT">
+  <form id="editF">
+    <h2 id="editT">Netz speichern</h2>
+    <p class="soft" id="editP"></p>
+    <label>Netzwerkname (SSID)<input id="ssid" required maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+    <label>Passwort (leer lassen, wenn offen)<input id="pass" maxlength="63" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+    <p id="editErr" class="soft" role="alert" style="color:var(--warn)"></p>
+    <div class="acts"><button class="main">Speichern</button><button type="button" data-close>Abbrechen</button></div>
+  </form>
+</dialog>
+
+<dialog id="join" aria-labelledby="joinT">
+  <h2 id="joinT"></h2>
+  <p id="joinPw" class="net"></p>
+  <div class="acts"><button id="copy" class="main">Passwort kopieren</button><button id="prof">iPhone-Profil laden</button></div>
+  <div id="qr"></div>
+  <p class="soft"><b>Anderes Gerät:</b> Code mit der Kamera scannen, das Passwort wird automatisch eingesetzt.</p>
+  <p class="soft"><b>Dieses iPhone:</b> Profil laden, in „Dateien“ antippen, dann unter Einstellungen › Allgemein › VPN und Geräteverwaltung installieren. „Nicht signiert“ ist dabei normal.</p>
+  <p class="soft"><b>Dieses Android-Handy:</b> Passwort kopieren und in den WLAN-Einstellungen einfügen.</p>
+  <button data-close>Schließen</button>
+</dialog>
+
+<script src="vendor/qrcode.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+function el(tag, props, ...kids) {
+  const n = Object.assign(document.createElement(tag), props || {});
+  n.append(...kids.filter(k => k != null));
+  return n;
+}
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('wlan.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('wlan.' + k, JSON.stringify(v)); return true; } catch { return false; } }
+};
+
+/* ---------- Orte ---------- */
+const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+const PACE = 80, DETOUR = 1.3; // Meter pro Minute, Umweg gegenüber Luftlinie
+const RADII = [[10, '10 Min. zu Fuß'], [20, '20 Min.'], [30, '30 Min.']];
+const KINDS = [['all', 'Alle'], ['cafe', 'Cafés'], ['food', 'Restaurants'], ['fun', 'Spaß'], ['other', 'Weitere']];
+const TYPES = {
+  cafe: ['cafe', 'Café'], ice_cream: ['cafe', 'Eiscafé'], bakery: ['cafe', 'Bäckerei'], pastry: ['cafe', 'Konditorei'], coffee: ['cafe', 'Kaffee'],
+  restaurant: ['food', 'Restaurant'], fast_food: ['food', 'Imbiss'], food_court: ['food', 'Food-Court'],
+  bar: ['fun', 'Bar'], pub: ['fun', 'Kneipe'], biergarten: ['fun', 'Biergarten'], nightclub: ['fun', 'Club'], cinema: ['fun', 'Kino'],
+  theatre: ['fun', 'Theater'], casino: ['fun', 'Casino'], bowling_alley: ['fun', 'Bowling'], amusement_arcade: ['fun', 'Spielhalle'],
+  escape_game: ['fun', 'Escape-Room'], sports_centre: ['fun', 'Sportzentrum'], fitness_centre: ['fun', 'Fitnessstudio'], swimming_pool: ['fun', 'Schwimmbad'],
+  water_park: ['fun', 'Erlebnisbad'], museum: ['fun', 'Museum'], gallery: ['fun', 'Galerie'], zoo: ['fun', 'Zoo'], theme_park: ['fun', 'Freizeitpark'],
+  attraction: ['fun', 'Sehenswürdigkeit'], arts_centre: ['fun', 'Kulturzentrum'], community_centre: ['fun', 'Treffpunkt'], dance: ['fun', 'Tanzen'],
+  library: ['other', 'Bücherei'], hotel: ['other', 'Hotel'], hostel: ['other', 'Hostel'], guest_house: ['other', 'Pension'], townhall: ['other', 'Rathaus'],
+  supermarket: ['other', 'Supermarkt'], mall: ['other', 'Einkaufszentrum'], station: ['other', 'Bahnhof'], information: ['other', 'Touristinfo']
+};
+let radius = store.get('radius', 20), kind = 'all', here = null, places = [], run = 0;
+
+function meters(a, b) {
+  const r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2), y = Math.sin((b.lon - a.lon) * r / 2);
+  return 12742000 * Math.asin(Math.sqrt(x * x + Math.cos(a.lat * r) * Math.cos(b.lat * r) * y * y));
+}
+function toPlace(e, from) {
+  const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+  if (lat == null || lon == null) return null;
+  const raw = [t.amenity, t.shop, t.leisure, t.tourism, t.railway].filter(Boolean);
+  const hit = raw.map(v => TYPES[v]).find(Boolean) || ['other', 'Ort'];
+  const fee = t['internet_access:fee'];
+  const guests = fee === 'customers' || t['internet_access:access'] === 'customers' || t['internet_access'] === 'customers';
+  const address = [[t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' '), t['addr:city']].filter(Boolean).join(', ');
+  return {
+    id: e.type + '/' + e.id, name: t.name || t.brand || t.operator || hit[1], kind: hit[0], type: hit[1], lat, lon, address, hours: t.opening_hours || '',
+    ssid: t['internet_access:ssid'] || '', pass: t['internet_access:password'] || '', paid: !!fee && !['no', 'customers', 'free'].includes(fee),
+    label: guests ? 'WLAN für Gäste' : fee === 'no' || fee === 'free' ? 'Kostenloses WLAN' : 'WLAN vorhanden, Kosten nicht angegeben',
+    dist: meters(from, { lat, lon }) * DETOUR
+  };
+}
+async function ask(server, query, signal) {
+  const r = await fetch(server, { method: 'POST', body: new URLSearchParams({ data: query }), signal });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const d = await r.json();
+  if (!Array.isArray(d.elements) || (d.remark && /error/i.test(d.remark))) throw new Error('Unvollständige Antwort');
+  return d.elements;
+}
+// Zweiter Server springt ein, sobald der erste scheitert oder nach 5 Sekunden noch nicht geantwortet hat.
+async function overpass(query) {
+  const ctl = new AbortController(), stop = setTimeout(() => ctl.abort(), 25000);
+  try {
+    const first = ask(SERVERS[0], query, ctl.signal);
+    const wait = Promise.race([first.then(() => {}, () => {}), new Promise(r => setTimeout(r, 5000))]);
+    let done = false; first.then(() => { done = true; }, () => {});
+    const second = wait.then(() => done ? first : ask(SERVERS[1], query, ctl.signal));
+    return await Promise.any([first, second]);
+  } finally { clearTimeout(stop); ctl.abort(); }
+}
+function status(text, err) { $('status').textContent = text; $('status').className = err ? 'err' : 'soft'; }
+
+async function load() {
+  if (!here) return;
+  const me = ++run, from = here, max = radius;
+  places = []; draw(); status('Suche WLAN-Orte …');
+  const q = `[out:json][timeout:20];nwr["internet_access"~"wlan|wifi|yes|customers"](around:${Math.round(max * PACE / DETOUR)},${from.lat.toFixed(5)},${from.lon.toFixed(5)});out tags center;`;
+  try {
+    const found = (await overpass(q)).map(e => toPlace(e, from)).filter(p => p && !p.paid).sort((a, b) => a.dist - b.dist);
+    if (me !== run) return;
+    places = found; store.set('last', { here: from, places, at: Date.now() });
+    draw(); summary();
+  } catch (e) {
+    if (me !== run) return;
+    const last = store.get('last');
+    if (last && meters(last.here, from) < 500) {
+      places = last.places; draw();
+      status('Die Server antworten nicht. Du siehst die gespeicherten Treffer vom ' + new Date(last.at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + '.', true);
+    } else status(navigator.onLine ? 'Die Kartenserver sind gerade überlastet. Versuch es in einer Minute noch einmal.' : 'Du bist offline. Deine gespeicherten Netze findest du unter „Meine Netze“.', true);
+  }
+}
+const shown = () => places.filter(p => kind === 'all' || p.kind === kind);
+function summary() {
+  const n = shown().length, near = here && here.name ? ' um ' + here.name : ' in deiner Nähe';
+  status(n ? `${n} ${n === 1 ? 'Ort' : 'Orte'}${near}, höchstens etwa ${radius} Minuten zu Fuß.` : `Nichts gefunden${near}. Wähl eine längere Gehzeit oder eine andere Art.`);
+}
+function draw() {
+  const nets = store.get('nets', []);
+  $('list').replaceChildren(...shown().map(p => {
+    const mine = nets.find(n => n.place === p.id);
+    const min = Math.max(1, Math.round(p.dist / PACE));
+    return el('li', { className: 'place' },
+      el('div', { className: 'min' }, String(min), el('small', {}, 'Min.')),
+      el('div', {},
+        el('h3', {}, p.name),
+        el('div', { className: 'soft' }, [p.type !== p.name && p.type, p.address].filter(Boolean).join(', ')),
+        p.hours ? el('div', { className: 'soft' }, 'Geöffnet: ' + p.hours) : null,
+        el('p', { className: 'net' }, p.label, p.ssid ? ': ' : '', p.ssid ? el('b', {}, p.ssid) : null),
+        el('div', { className: 'acts' },
+          mine ? el('button', { className: 'main', onclick: () => openJoin(mine) }, 'Verbinden')
+               : el('button', { onclick: () => openEdit({ place: p.id, placeName: p.name, ssid: p.ssid, pass: p.pass }) }, 'Passwort speichern'),
+          el('a', { className: 'btn', target: '_blank', rel: 'noopener', href: `https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${p.lat},${p.lon}` }, 'Route'))));
+  }));
+}
+function chips(box, items, current, pick) {
+  $(box).replaceChildren(...items.map(([v, t]) => {
+    const b = el('button', { type: 'button', onclick: () => { for (const c of $(box).children) c.setAttribute('aria-pressed', c === b); pick(v); } }, t);
+    b.setAttribute('aria-pressed', v === current);
+    return b;
+  }));
+}
+chips('radius', RADII, radius, v => { radius = v; store.set('radius', v); load(); });
+chips('kinds', KINDS, kind, v => { kind = v; draw(); if (places.length) summary(); });
+
+$('locate').onclick = () => {
+  if (!navigator.geolocation) return status('Dieser Browser kennt deinen Standort nicht. Gib oben einen Ort ein.', true);
+  const b = $('locate'); b.disabled = true; status('Bestimme deinen Standort …');
+  navigator.geolocation.getCurrentPosition(
+    p => { b.disabled = false; here = { lat: p.coords.latitude, lon: p.coords.longitude }; load(); },
+    e => { b.disabled = false; status(e.code === 1 ? 'Der Standort ist gesperrt. Erlaube ihn im Browser oder gib oben einen Ort ein.' : 'Standort nicht gefunden. Gib oben einen Ort ein.', true); },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+};
+$('search').onsubmit = async ev => {
+  ev.preventDefault();
+  const me = ++run, text = $('q').value.trim(); if (!text) return;
+  status('Suche den Ort …');
+  try {
+    const r = await fetch('https://photon.komoot.io/api/?limit=1&lang=de&q=' + encodeURIComponent(text), { signal: AbortSignal.timeout(12000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const f = (await r.json()).features?.[0];
+    if (me !== run) return;
+    if (!f) return status('Diesen Ort gibt es in der Karte nicht. Prüf die Schreibweise.', true);
+    here = { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], name: f.properties.name || text };
+    load();
+  } catch { if (me === run) status('Die Ortssuche antwortet nicht. Versuch es gleich noch einmal.', true); }
+};
+
+/* ---------- Eigene Netze ---------- */
+const uuid = () => {
+  const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
+  return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('').toUpperCase();
+};
+const xml = s => s.replace(/[<>&"']/g, c => `&#${c.charCodeAt(0)};`).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+const qrText = n => { const q = s => s.replace(/([\\;,":])/g, '\\$1'); return n.pass ? `WIFI:T:WPA;S:${q(n.ssid)};P:${q(n.pass)};;` : `WIFI:T:nopass;S:${q(n.ssid)};;`; };
+function profile(nets) {
+  const one = nets.length === 1, id = 'de.wlan-in-laufweite.' + (one ? nets[0].id : 'alle');
+  const wifi = nets.map(n => `<dict><key>PayloadType</key><string>com.apple.wifi.managed</string><key>PayloadVersion</key><integer>1</integer><key>PayloadIdentifier</key><string>${id}.wifi.${n.id}</string><key>PayloadUUID</key><string>${uuid()}</string><key>PayloadDisplayName</key><string>${xml(n.ssid)}</string><key>SSID_STR</key><string>${xml(n.ssid)}</string><key>HIDDEN_NETWORK</key><false/><key>AutoJoin</key><true/><key>EncryptionType</key><string>${n.pass ? 'WPA' : 'None'}</string>${n.pass ? `<key>Password</key><string>${xml(n.pass)}</string>` : ''}</dict>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>PayloadContent</key><array>
+${wifi}
+</array><key>PayloadType</key><string>Configuration</string><key>PayloadVersion</key><integer>1</integer><key>PayloadIdentifier</key><string>${id}</string><key>PayloadUUID</key><string>${uuid()}</string><key>PayloadDisplayName</key><string>${xml(one ? 'WLAN ' + nets[0].ssid : 'Meine WLAN-Netze')}</string></dict></plist>`;
+}
+function saveProfile(nets) {
+  const url = URL.createObjectURL(new Blob([profile(nets)], { type: 'application/x-apple-aspen-config' }));
+  const a = el('a', { href: url, download: 'wlan.mobileconfig' }); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+let draft = null, current = null;
+function openEdit(n) {
+  draft = n; $('editP').textContent = n.placeName ? 'Für ' + n.placeName : '';
+  $('ssid').value = n.ssid || ''; $('pass').value = n.pass || ''; $('editErr').textContent = ''; $('edit').showModal();
+}
+$('editF').onsubmit = ev => {
+  ev.preventDefault();
+  const ssid = $('ssid').value, pass = $('pass').value;
+  if (!ssid.trim()) return void ($('editErr').textContent = 'Der Netzwerkname fehlt.');
+  if (new TextEncoder().encode(ssid).length > 32) return void ($('editErr').textContent = 'Der Netzwerkname ist zu lang.');
+  if (pass && pass.length < 8) return void ($('editErr').textContent = 'WLAN-Passwörter haben mindestens 8 Zeichen.');
+  const nets = store.get('nets', []), net = { id: draft.id || uuid(), place: draft.place || '', placeName: draft.placeName || '', ssid, pass };
+  const i = nets.findIndex(n => n.id === net.id); i < 0 ? nets.push(net) : nets[i] = net;
+  if (!store.set('nets', nets)) return void ($('editErr').textContent = 'Der Browser erlaubt kein Speichern, vielleicht wegen des privaten Modus.');
+  $('edit').close(); draw(); drawNets(); openJoin(net);
+};
+function openJoin(n) {
+  current = n; $('joinT').textContent = n.ssid;
+  $('joinPw').replaceChildren(...(n.pass ? ['Passwort: ', el('code', {}, n.pass)] : ['Offenes Netz, kein Passwort nötig.']));
+  $('copy').hidden = !n.pass; $('copy').textContent = 'Passwort kopieren';
+  qrcode.stringToBytes = s => [...new TextEncoder().encode(s)];
+  const qr = qrcode(0, 'M'); qr.addData(qrText(n)); qr.make();
+  $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+  $('join').showModal();
+}
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(current.pass); $('copy').textContent = 'Kopiert'; }
+  catch { $('copy').textContent = 'Bitte oben markieren und kopieren'; }
+};
+$('prof').onclick = () => saveProfile([current]);
+$('all').onclick = () => saveProfile(store.get('nets', []));
+$('add').onclick = () => openEdit({});
+for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+function drawNets() {
+  const nets = store.get('nets', []);
+  $('allBox').hidden = nets.length < 2;
+  $('nets').replaceChildren(...(nets.length ? nets.map(n => el('div', { className: 'card' },
+    el('h3', {}, n.ssid), el('div', { className: 'soft' }, [n.placeName, n.pass ? 'mit Passwort' : 'offen'].filter(Boolean).join(', ')),
+    el('div', { className: 'acts' },
+      el('button', { className: 'main', onclick: () => openJoin(n) }, 'Verbinden'),
+      el('button', { onclick: () => openEdit(n) }, 'Bearbeiten'),
+      el('button', { onclick: () => { if (confirm(`„${n.ssid}“ löschen?`)) { store.set('nets', store.get('nets', []).filter(x => x.id !== n.id)); drawNets(); draw(); } } }, 'Löschen'))))
+    : [el('p', { className: 'soft' }, 'Noch keine Netze gespeichert.')]));
+}
+function tab(mine) {
+  $('find').hidden = mine; $('mine').hidden = !mine;
+  $('tabFind').setAttribute('aria-pressed', !mine); $('tabMine').setAttribute('aria-pressed', mine);
+}
+$('tabFind').onclick = () => tab(false); $('tabMine').onclick = () => tab(true);
+drawNets();
+const last = store.get('last');
+if (last) {
+  here = last.here; places = last.places; draw();
+  status('Letzte Suche vom ' + new Date(last.at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + '. Such neu, wenn du woanders bist.');
+}
+</script>
+</body>
+</html>
