@@ -1611,5 +1611,49 @@ if (traffic.roads.length && Date.now() - traffic.t > 5 * MIN) loadTraffic();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Für Tests: window.__nl erlaubt das Einspeisen einer Position
+
+/* ---------- Alles exportieren / importieren (z. B. vom iPhone aufs iPad) ---------- */
+const SKIP_KEYS = new Set(['nl.cams', 'nl.traffic', 'nl.osmStatus']);   // Zwischenspeicher, lädt jedes Gerät selbst
+function backupSummary(items) {
+  const get = k => { try { return JSON.parse(items['nl.' + k] || 'null'); } catch { return null; } };
+  const parts = [];
+  if (get('settings')) parts.push('Einstellungen');
+  const d = get('drivelog'); if (d?.length) parts.push(d.length + (d.length === 1 ? ' Lenkzeit-Eintrag' : ' Lenkzeit-Einträge'));
+  const t = get('tour'); if (t?.length) parts.push(t.length + (t.length === 1 ? ' Tour-Stopp' : ' Tour-Stopps'));
+  const r = get('reports'); if (r?.length) parts.push(r.length + (r.length === 1 ? ' Meldung' : ' Meldungen'));
+  return parts.join(', ') || 'keine Daten';
+}
+$('allExport').addEventListener('click', async () => {
+  const items = {};
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('nl.') && !SKIP_KEYS.has(k)) items[k] = localStorage.getItem(k); }
+  const json = JSON.stringify({ app: 'nightliner-copilot', v: 1, t: Date.now(), items });
+  const name = 'nightliner-daten-' + todayStr() + '.json';
+  const file = new File([json], name, { type: 'application/json' });
+  const download = () => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  };
+  $('allState').textContent = 'Gesichert: ' + backupSummary(items) + '.';
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Nightliner Daten' });
+    else download();
+  } catch (e) { if (e.name !== 'AbortError') download(); }
+});
+$('allImportBtn').addEventListener('click', () => $('allImport').click());
+$('allImport').addEventListener('change', async () => {
+  const f = $('allImport').files[0]; $('allImport').value = '';
+  if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (d.app !== 'nightliner-copilot' || !d.items || typeof d.items !== 'object') throw new Error('keine Nightliner-Datei');
+    const items = Object.fromEntries(Object.entries(d.items).filter(([k, v]) => k.startsWith('nl.') && !SKIP_KEYS.has(k) && typeof v === 'string'));
+    const when = new Date(d.t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+    if (!confirm(`Daten vom ${when} übernehmen?\n\n${backupSummary(items)}\n\nDie bisherigen Daten auf diesem Gerät werden ersetzt.`)) return;
+    for (const k of Object.keys(localStorage)) if (k.startsWith('nl.') && !SKIP_KEYS.has(k)) localStorage.removeItem(k);
+    for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v);
+    $('allState').textContent = 'Übernommen. App startet neu …';
+    setTimeout(() => location.reload(), 800);
+  } catch (e) { $('allState').textContent = 'Import nicht möglich: ' + e.message + '. Bitte die Datei „nightliner-daten-….json“ wählen.'; }
+});
 window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
