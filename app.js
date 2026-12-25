@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 for (const id in SET_IDS) {
   const el = $(id);
@@ -81,7 +81,7 @@ function group() {
     }
   };
 }
-const layers = { cam: group(), restr: group(), rep: group(), traf: group() };
+const layers = { cam: group(), restr: group(), rep: group(), traf: group(), work: group() };
 const meEl = document.createElement('div'); meEl.className = 'me';
 const meMarker = new maplibregl.Marker({ element: meEl, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([startPos.lon, startPos.lat]);
 let meShown = false;
@@ -90,7 +90,7 @@ const lineData = { restr: { type: 'FeatureCollection', features: [] }, route: { 
 function setLines(id, coordsList) {
   lineData[id] = { type: 'FeatureCollection', features: coordsList.map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } })) };
   map.getSource(id)?.setData(lineData[id]);
-  if (id === 'route') setTimeout(() => { hz = null; renderCams(); renderRestrictions(); if (nav) loadCountries(nav); }, 0);   // neue Route: Blitzer/Engstellen neu zuordnen
+  if (id === 'route') setTimeout(() => { hz = null; renderCams(); renderRestrictions(); if (nav) loadCountries(nav); else layers.work.clear(); }, 0);   // neue Route: Blitzer/Engstellen neu zuordnen
 }
 function ensureLayers() {
   const dark = set.sStyle === 'dark';
@@ -475,6 +475,11 @@ function candidates() {
       const o = onRoute(nav, r, 60); if (!o || o.along < nav.along - 15) continue;
       list.push({ id: r.id, lat: r.lat, lon: r.lon, rd: o.along - nav.along, kind: d.alert, text: d.label, speech: d.say });
     }
+    if (set.sWorks) for (const w of nav.works || []) if (w.along > nav.along - 15) list.push({ ...w, rd: w.along - nav.along, kind: 'work', far: true });
+    if (set.sCurves) for (const c of nav.curves || []) if (c.start > nav.along - 10) {
+      const lr = c.dir > 0 ? 'Rechtskurve' : 'Linkskurve', adj = c.sharp ? 'Scharfe ' : 'Gefährliche ';
+      list.push({ id: c.id, lat: c.lat, lon: c.lon, rd: c.start - nav.along, kind: 'curve', text: '⚠ ' + adj + lr, speech: 'Achtung, ' + adj.toLowerCase() + lr });
+    }
     if (set.sTraffic) for (const t of traffic.items) if (t.kind === 'warning' && t.jam || t.kind === 'closure')
       list.push({ id: t.id, lat: t.lat, lon: t.lon, kind: 'traffic', far: true, text: t.kind === 'closure' ? 'Sperrung voraus' : 'Stau voraus', speech: t.kind === 'closure' ? 'Sperrung voraus' : 'Stau voraus' });
     return list;
@@ -508,7 +513,7 @@ function checkWarnings() {
   let best = null;
   for (const c of candidates()) {
     const d = c.rd ?? dist(me, c);
-    const range = c.kind === 'traffic' ? Math.max(2000, v * 120) : c.kind === 'height' ? Math.max(500, Math.min(2500, v * 45)) : Math.max(300, Math.min(1500, v * 30));
+    const range = c.kind === 'work' ? Math.max(1500, Math.min(3000, v * 80)) : c.kind === 'curve' ? Math.max(250, Math.min(600, v * 20)) : c.kind === 'traffic' ? Math.max(2000, v * 120) : c.kind === 'height' ? Math.max(500, Math.min(2500, v * 45)) : Math.max(300, Math.min(1500, v * 30));
     if (d > range) continue;
     if (c.rd == null) {
       const ang = moving ? angDiff(me.heading, bearing(me, c)) : 0;
@@ -527,9 +532,10 @@ function checkWarnings() {
   const last = warned.get(best.id);
   if (!last || Date.now() - last > 10 * MIN) {
     warned.set(best.id, Date.now());
-    beep(best.kind === 'height' ? 3 : 2);
+    beep(best.kind === 'height' || best.kind === 'curve' ? 3 : 2);
     let msg = best.id.startsWith('sec') ? best.speech.replace('Achtung Abschnittskontrolle', 'Achtung, in ' + spokenDist(best.d) + ' Abschnittskontrolle') : best.speech + ' in ' + spokenDist(best.d);
     if (best.kind === 'cam') msg = 'Achtung, dein Führerschein ist in Gefahr! ' + msg.replace(/^Achtung,? /, '');
+    if (best.after) msg += best.after;
     say(msg);
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
   }
@@ -595,9 +601,15 @@ function speedUpdate() {
   if (set.sLimit && me.speed > 1 && Date.now() - lastLimitReq > 8000) fetchLimit();
   // erlaubtes Tempo = Straßenlimit, gedeckelt durch Bus-Höchstgeschwindigkeit
   let lim = null, note = '';
-  if (road && Date.now() - road.t < 60000) {
-    if (road.limit) { lim = Math.min(road.limit, vmax()); if (road.limit > vmax()) note = `Straße ${road.limit} · Bus ${vmax()}`; }
-    else if (road.unlimited || road.cls === 'motorway') { lim = vmax(); note = 'Bus-Höchstgeschwindigkeit'; }
+  // Navigation: Limit direkt aus der Route (sofort, ohne Verzögerung); sonst per Map-Matching
+  const e = nav && nav.off === 0 ? edgeAtIdx(nav, nav.idx) : null;
+  const src = e && (e.lim || e.unl || e.cls === 'motorway') ? { limit: e.lim, unlimited: e.unl, cls: e.cls } : road && Date.now() - road.t < 60000 ? road : null;
+  if (src) {
+    if (src.limit) { lim = Math.min(src.limit, vmax()); if (src.limit > vmax()) note = `Straße ${src.limit} · Bus ${vmax()}`; }
+    else if (src.unlimited || src.cls === 'motorway') { lim = vmax(); note = 'Bus-Höchstgeschwindigkeit'; }
+    // Deutschland/Österreich: Reisebus außerorts höchstens 80 (außer Autobahn/Kraftfahrstraße)
+    const cc = nav ? ccAt(nav.idx) : hereCC;
+    if (lim > 80 && (cc === 'DE' || cc === 'AT') && src.cls !== 'motorway' && src.cls !== 'trunk') { lim = 80; note = 'Bus außerorts max. 80'; }
   }
   const show = set.sLimit && lim != null;
   $('limitSign').hidden = !show;
@@ -900,17 +912,104 @@ function encode6(pts) {
   for (const p of pts) { const a = Math.round(p.lat * 1e6), o = Math.round(p.lon * 1e6); out += enc(a - pa) + enc(o - po); pa = a; po = o; }
   return out;
 }
-// Einmal pro Route: in welchem Land liegt welcher Abschnitt?
+// Einmal pro Route: Land, Tempolimit und Straßenart für jeden Abschnitt; danach Baustellen und Kurven
 async function loadCountries(n) {
   if (n.ccTried) return; n.ccTried = true;
   try {
     const j = await valhalla('trace_attributes', { encoded_polyline: encode6(n.pts), shape_match: 'edge_walk', costing: 'truck',
-      filters: { attributes: ['admin.country_code', 'edge.begin_shape_index', 'node.admin_index'], action: 'include' } }, 30000);
-    const ad = j.admins || [], runs = []; let last = null;
-    for (const e of j.edges || []) { const cc = ad[e.end_node?.admin_index]?.country_code || last; if (cc && cc !== last) { runs.push({ i: e.begin_shape_index || 0, cc }); last = cc; } }
-    n.cc = runs;
+      filters: { attributes: ['admin.country_code', 'edge.begin_shape_index', 'edge.end_shape_index', 'node.admin_index', 'edge.speed_limit', 'edge.road_class', 'edge.use', 'edge.roundabout', 'edge.names'], action: 'include' } }, 30000);
+    const ad = j.admins || [], runs = [], refs = new Set(); let last = null;
+    n.edges = [];
+    for (const e of j.edges || []) {
+      const cc = ad[e.end_node?.admin_index]?.country_code || last;
+      if (cc && cc !== last) { runs.push({ i: e.begin_shape_index || 0, cc }); last = cc; }
+      const sl = e.speed_limit;
+      n.edges.push({ a: e.begin_shape_index || 0, b: e.end_shape_index || 0, lim: typeof sl === 'number' && sl > 0 && sl < 200 ? sl : null, unl: sl === 'unlimited' || sl === 255, cls: e.road_class || '', use: e.use || '', rb: !!e.roundabout });
+      if (cc === 'DE' && e.road_class === 'motorway') for (const nm of e.names || []) { const m = /^A ?(\d{1,3})$/.exec(nm); if (m) refs.add('A' + m[1]); }
+    }
+    n.cc = runs; n.abRefs = [...refs];
+    n.curves = computeCurves(n);
+    loadRoadworks(n);
   } catch {}
 }
+function edgeAtIdx(n, i) {
+  const E = n.edges; if (!E || !E.length) return null;
+  let lo = 0, hi = E.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (E[mid].a <= i) lo = mid; else hi = mid - 1; }
+  return E[lo];
+}
+
+/* ---------- Gefährliche Kurven aus der Routenform ---------- */
+// Alle 10 m die Fahrtrichtung messen; dreht sich die Straße auf 80 m um mehr als 55° (Radius unter ca. 80 m),
+// außerhalb von Abbiegepunkten und Kreisverkehren, gilt das als gefährliche Kurve für einen 19-m-Bus.
+const CURVE_ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified']);
+function computeCurves(n) {
+  const step = 10, rs = []; let k = 0;
+  for (let s = 0; s <= n.total; s += step) {
+    while (k < n.cum.length - 2 && n.cum[k + 1] < s) k++;
+    const a = n.pts[k], b = n.pts[k + 1] || a, L = n.cum[k + 1] - n.cum[k], t = L ? Math.min(1, (s - n.cum[k]) / L) : 0;
+    rs.push({ lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, s, k });
+  }
+  const turn = [0];
+  for (let i = 1; i < rs.length - 1; i++) { let d = bearing(rs[i], rs[i + 1]) - bearing(rs[i - 1], rs[i]); if (d > 180) d -= 360; if (d < -180) d += 360; turn.push(d); }
+  const manAl = n.mans.map(m => n.cum[Math.min(m.begin_shape_index, n.cum.length - 1)]).sort((x, y) => x - y);
+  const W = 8, out = []; let cur = null, sum = 0, mp = 0;
+  for (let i = 1; i < turn.length; i++) {
+    sum += turn[i]; if (i > W) sum -= turn[i - W];
+    const s = rs[i].s;
+    while (mp < manAl.length - 1 && manAl[mp] < s - 80) mp++;
+    const nearMan = manAl.some((a, x) => x >= mp && x < mp + 4 && Math.abs(a - s) < 80);
+    const e = edgeAtIdx(n, rs[i].k), roadOk = e && !e.rb && e.use !== 'turn_channel' && e.use !== 'parking_aisle' && (CURVE_ROADS.has(e.cls) || (e.lim || 0) >= 60);
+    const hit = Math.abs(sum) >= 55 && s > 120 && s < n.total - 120 && !nearMan && roadOk;
+    if (hit) {
+      const dir = Math.sign(sum);
+      if (cur && s - cur.end <= 40 && dir === cur.dir) { cur.end = s; cur.max = Math.max(cur.max, Math.abs(sum)); }
+      else { if (cur) out.push(cur); const p0 = rs[Math.max(0, i - W)]; cur = { start: p0.s, end: s, dir, max: Math.abs(sum), lat: p0.lat, lon: p0.lon }; }
+    }
+  }
+  if (cur) out.push(cur);
+  return out.map((c, i) => ({ ...c, id: 'curve' + i + ':' + Math.round(c.start), sharp: c.max >= 90 }));
+}
+
+/* ---------- Baustellen auf der Route (Autobahn GmbH, deutsche Autobahnen) ---------- */
+async function loadRoadworks(n) {
+  if (!set.sWorks || !n.abRefs?.length) return;
+  const out = [];
+  await Promise.all(n.abRefs.slice(0, 12).map(async ref => {
+    try { const j = await getJson(API + ref + '/services/roadworks'); for (const o of j.roadworks || []) { const w = workOnRoute(n, o, ref); if (w) out.push(w); } } catch {}
+  }));
+  n.works = out.sort((a, b) => a.along - b.along); n.worksT = Date.now();
+  if (nav === n) renderWorks();
+}
+function workOnRoute(n, o, ref) {
+  const lat = parseFloat(o.coordinate?.lat), lon = parseFloat(o.coordinate?.long); if (isNaN(lat) || isNaN(lon)) return null;
+  const now = Date.now(), desc = (o.description || []).join('\n');
+  if (o.startTimestamp && Date.parse(o.startTimestamp) > now + 30 * MIN) return null;          // beginnt erst später
+  const end = desc.match(/Ende:\s*(\d{2})\.(\d{2})\.(\d{2})\s*um\s*(\d{2}):(\d{2})/);
+  if (end && new Date(2000 + +end[3], end[2] - 1, +end[1], +end[4], +end[5]).getTime() < now) return null;   // schon vorbei
+  const a = onRoute(n, { lat, lon }, 120); if (!a) return null;
+  const ex = String(o.extent || '').split(',').map(Number);
+  if (ex.length === 4 && ex.every(x => !isNaN(x))) {
+    const B = { lat: ex[2], lon: ex[3] }, b = onRoute(n, B, 150);
+    if (b && b.along < a.along - 30) return null;                       // Gegenrichtung
+    if (!b && dist({ lat, lon }, B) > 60 && angDiff(bearing({ lat, lon }, B), a.brg) > 90) return null;
+  }
+  const len = desc.match(/Länge:\s*([\d.,]+)\s*km/), wid = desc.match(/Durchfahrtsbreite:\s*([\d.,]+)\s*m/);
+  const lenM = len ? parseFloat(len[1].replace(',', '.')) * 1000 : null, w = wid ? wid[1].replace('.', ',') : null;
+  const blocked = String(o.isBlocked) === 'true', short = /SHORT/i.test(o.display_type || '');
+  const name = blocked ? 'Baustelle mit Sperrung' : short ? 'Tagesbaustelle' : 'Baustelle';
+  return {
+    id: 'work:' + (o.identifier || lat + ',' + lon), lat, lon, along: a.along, ref, title: o.title || ref,
+    text: name + (lenM ? ' · ' + fmtDist(lenM) + ' lang' : '') + (w ? ' · Breite ' + w + ' m' : ''),
+    speech: 'Achtung, ' + name, after: (lenM ? ', Länge ' + spokenLen(lenM) : '') + (w ? ', Durchfahrtsbreite ' + w.replace(',', ' Komma ') + ' Meter' : '') + '.'
+  };
+}
+function renderWorks() {
+  layers.work.clear();
+  if (!nav || !nav.works) return;
+  for (const w of nav.works) layers.work.add(w.lat, w.lon, 'work', '⚠', `<b>${esc(w.text)}</b><br>${esc(w.title)}`);
+}
+setInterval(() => { if (nav && nav.edges && Date.now() - (nav.worksT || 0) > 15 * MIN) loadRoadworks(nav); }, MIN);
 function ccAt(i) {
   const r = nav?.cc; if (!r || !r.length) return hereCC;
   let c = r[0].cc; for (const x of r) { if (x.i <= i) c = x.cc; else break; } return c;
@@ -1421,5 +1520,5 @@ if (traffic.roads.length && Date.now() - traffic.t > 5 * MIN) loadTraffic();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Für Tests: window.__nl erlaubt das Einspeisen einer Position
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
