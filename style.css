@@ -195,3 +195,22 @@ body.navigating #sideBar .navonly{display:block}
 #skull.near{animation-duration:.16s}
 @keyframes skull{0%,100%{transform:translate(-50%,-50%) rotate(0)}20%{transform:translate(calc(-50% - 6px),calc(-50% + 3px)) rotate(-8deg)}40%{transform:translate(calc(-50% + 6px),calc(-50% - 3px)) rotate(7deg) scale(1.06)}60%{transform:translate(calc(-50% - 5px),calc(-50% - 2px)) rotate(-6deg)}80%{transform:translate(calc(-50% + 5px),calc(-50% + 3px)) rotate(8deg) scale(1.04)}}
 @media (prefers-reduced-motion:reduce){#skull{animation:none}}
+
+/* Ausfahrt-Schild */
+#nbSign{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:0 14px 10px}
+#nbSign[hidden]{display:none}
+#nbSign span{font-weight:700;line-height:1.2}
+.sg-no{background:#fff;color:#103e8a;border-radius:8px;padding:3px 9px;font-size:1rem}
+.sg-ref{background:#1565c0;border:2px solid #fff;border-radius:8px;padding:1px 8px;font-size:.95rem}
+.sg-name{font-size:1rem}
+.sg-to{flex-basis:100%;font-size:1.1rem}
+.sg-st{flex-basis:100%;font-size:1.05rem;color:#ffd166}
+/* Weit weg vom nächsten Abbiegen: schmale Leiste, damit die Karte frei bleibt */
+body.nb-far .nb-main{padding:6px 12px;gap:10px}
+body.nb-far .nb-arrow{font-size:1.6rem;min-width:1.6rem}
+body.nb-far .nb-txt b{font-size:1.2rem}
+body.nb-far #nbText,body.nb-far #nbSign{display:none}
+body.nb-far .nb-sub{padding:2px 6px 2px 12px;font-size:.85rem}
+body.nb-far .nb-sub button{min-height:34px}
+
+#nbText{overflow-wrap:anywhere}

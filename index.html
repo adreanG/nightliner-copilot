@@ -27,6 +27,7 @@
     <div id="map"></div>
     <div id="navBanner" hidden>
       <div class="nb-main"><span id="nbArrow" class="nb-arrow">↑</span><div class="nb-txt"><b id="nbDist"></b><span id="nbText"></span></div></div>
+      <div id="nbSign" hidden></div>
       <div class="nb-sub"><span id="nbRest"></span><button id="viaClear" class="ghost" hidden></button><button id="navStop" class="ghost">Navi beenden</button></div>
     </div>
     <div id="alert" hidden></div>
@@ -140,6 +141,7 @@
       <label class="sw"><input type="checkbox" id="sOnlyRoute" checked> Blitzer und Durchfahrtshöhen nur auf meiner Route bzw. meiner Straße (keine Nebenstraßen)</label>
       <label class="sw"><input type="checkbox" id="sTraffic" checked> Warnung: Stau/Gefahr voraus (Autobahn)</label>
       <label class="sw"><input type="checkbox" id="sVoice" checked> Sprachansage</label>
+      <label class="sw"><input type="checkbox" id="sLocalNames" checked> Im Ausland Straßennamen in der Landessprache aussprechen</label>
       <label class="sw"><input type="checkbox" id="sBeep" checked> Warnton</label>
       <label>Bushöhe in Metern <input id="sBusH" type="number" step="0.05" min="2" max="5" value="4.00"></label>
       <label>Gewicht in Tonnen <input id="sBusW" type="number" step="0.5" min="3" max="40" value="19"></label>
@@ -161,7 +163,7 @@
       <button id="osmReload">Blitzer live abgleichen</button>
       <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
       <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen, Routen) · Karte: OpenFreeMap · Routing: Valhalla/FOSSGIS · Suche: Photon/Nominatim · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
-      <p class="muted small">Version 2.8</p>
+      <p class="muted small">Version 2.9</p>
     </div>
   </section>
 </main>

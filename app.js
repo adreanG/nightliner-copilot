@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 for (const id in SET_IDS) {
   const el = $(id);
@@ -90,7 +90,7 @@ const lineData = { restr: { type: 'FeatureCollection', features: [] }, route: { 
 function setLines(id, coordsList) {
   lineData[id] = { type: 'FeatureCollection', features: coordsList.map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } })) };
   map.getSource(id)?.setData(lineData[id]);
-  if (id === 'route') setTimeout(() => { hz = null; renderCams(); renderRestrictions(); }, 0);   // neue Route: Blitzer/Engstellen neu zuordnen
+  if (id === 'route') setTimeout(() => { hz = null; renderCams(); renderRestrictions(); if (nav) loadCountries(nav); }, 0);   // neue Route: Blitzer/Engstellen neu zuordnen
 }
 function ensureLayers() {
   const dark = set.sStyle === 'dark';
@@ -560,13 +560,14 @@ setInterval(() => renderReports(), 5 * MIN);
 // Limit der aktuellen Straße per Map-Matching (Valhalla trace_attributes) aus den letzten GPS-Punkten
 const trail = [];             // letzte Positionen, mind. 15 m auseinander
 let road = null;              // { limit, cls, name, t }
+let hereCC = null;            // Land, in dem du gerade fährst (z. B. 'FR')
 let limitBusy = false, lastLimitReq = 0, lastSpeedBeep = 0;
 const vmax = () => parseFloat(set.sVmax) || 100;
 async function fetchLimit() {
   if (limitBusy || trail.length < 2) return;
   limitBusy = true; lastLimitReq = Date.now();
   const body = { shape: trail.slice(-8).map(p => ({ lat: p.lat, lon: p.lon })), costing: 'truck', shape_match: 'map_snap',
-    filters: { attributes: ['edge.speed_limit', 'edge.road_class', 'edge.names', 'matched.edge_index', 'matched.type'], action: 'include' } };
+    filters: { attributes: ['edge.speed_limit', 'edge.road_class', 'edge.names', 'matched.edge_index', 'matched.type', 'admin.country_code', 'node.admin_index'], action: 'include' } };
   try {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
     const r = await fetch('https://valhalla1.openstreetmap.de/trace_attributes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
@@ -575,6 +576,7 @@ async function fetchLimit() {
     const mp = (j.matched_points || []).filter(m => m.type === 'matched' && m.edge_index != null).pop();
     const e = mp ? j.edges[mp.edge_index] : (j.edges || []).pop();
     if (e) {
+      hereCC = (j.admins || [])[e.end_node?.admin_index]?.country_code || hereCC;
       const sl = e.speed_limit;
       road = { limit: typeof sl === 'number' && sl > 0 && sl < 200 ? sl : null, unlimited: sl === 'unlimited' || sl === 255, cls: e.road_class || '', name: (e.names || [])[0] || '', t: Date.now() };
     }
@@ -807,7 +809,7 @@ async function startNav(dest, vias = [], keepView = false) {
 }
 function fmtSpoken(sec) { const h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60); return (h ? h + (h === 1 ? ' Stunde ' : ' Stunden ') : '') + m + ' Minuten'; }
 function stopNav() {
-  nav = null; document.body.classList.remove('navigating'); $('navBanner').hidden = true; renderVias(); clearAlts();
+  nav = null; document.body.classList.remove('navigating', 'nb-far'); $('navBanner').hidden = true; renderVias(); clearAlts();
   setLines('route', []); map.easeTo({ pitch: set.s3d ? 50 : 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 }
 $('navStop').addEventListener('click', stopNav);
@@ -839,7 +841,10 @@ function navUpdate() {
   const md = Math.max(0, nav.cum[Math.min(m.begin_shape_index, nav.cum.length - 1)] - along);
   $('nbArrow').textContent = ARROWS[m.type] || '↑';
   $('nbDist').textContent = fmtDist(md);
-  $('nbText').textContent = m.instruction || '';
+  $('nbText').textContent = (m.sign && SHORT[m.type]) || m.instruction || '';
+  // Erst 2 km vorher groß einblenden (mit Ausfahrt-Schild), sonst schmale Leiste
+  document.body.classList.toggle('nb-far', md > 2000);
+  if (nav.signKey !== m.begin_shape_index) { nav.signKey = m.begin_shape_index; renderSign(m); }
   const remSec = nav.time * (rest / (nav.total || 1));
   nav.rest = rest; nav.remSec = remSec; nbRestShow();
   // Ansagen: früh (Vorankündigung) und kurz vorher
@@ -847,11 +852,11 @@ function navUpdate() {
   const far = Math.max(400, Math.min(2000, v * 35)), near = Math.max(50, v * 7);
   if (md < far && md > near + 150 && !nav.said.has(key + 'f') && m.type !== 4 && m.type !== 5 && m.type !== 6) {
     nav.said.add(key + 'f');
-    say('In ' + spokenDist(md) + ' ' + lc(m.verbal_transition_alert_instruction || m.instruction), false);
+    sayNav('In ' + spokenDist(md) + ' ' + lc(m.verbal_transition_alert_instruction || m.instruction), m);
   }
   if (md <= near && !nav.said.has(key + 'n')) {
     nav.said.add(key + 'n');
-    say(m.verbal_pre_transition_instruction || m.instruction, false);
+    sayNav(m.verbal_pre_transition_instruction || m.instruction, m);
   }
   if ((m.type === 4 || m.type === 5 || m.type === 6) && rest < 40) {
     say('Ziel erreicht.', false); stopNav(); info('Ziel erreicht.');
@@ -865,6 +870,84 @@ function nbRestShow() {
   $('nbRest').textContent = `Noch ${fmtDist(nav.rest)} · ` + (showEta ? `Ankunft ${fmtTime(Date.now() + nav.remSec * 1000)}` : `Restzeit ${fmtRemain(nav.remSec)}`);
 }
 setInterval(nbRestShow, 1000);
+/* ---------- Ausfahrt-Schild im Banner ---------- */
+// Mit Schild reicht eine kurze Anweisung, der Rest steht auf dem Schild
+const SHORT = { 17: 'Geradeaus auf die Auffahrt', 18: 'Rechts auf die Auffahrt', 19: 'Links auf die Auffahrt', 20: 'Rechts abfahren', 21: 'Links abfahren', 22: 'Geradeaus halten', 23: 'Rechts halten', 24: 'Links halten' };
+function renderSign(m) {
+  const el = $('nbSign'); el.textContent = '';
+  const sg = m.sign || {}, tx = k => (sg[k] || []).map(e => e.text).filter(Boolean);
+  const num = tx('exit_number_elements'), branch = tx('exit_branch_elements'), toward = tx('exit_toward_elements'), name = tx('exit_name_elements');
+  const streets = (m.street_names || []).filter(n => !(m.instruction || '').includes(n));
+  const add = (cls, t) => { const x = document.createElement('span'); x.className = cls; x.textContent = t; el.append(x); return x; };
+  if (num.length) add('sg-no', 'Ausfahrt ' + num.join('/'));
+  for (const b of branch) add('sg-ref', b);
+  if (name.length) add('sg-name', name.join(' · '));
+  if (toward.length) add('sg-to', 'Richtung ' + toward.join(' · '));
+  if (streets.length) add('sg-st', '→ ' + streets.join(', '));
+  el.hidden = !el.childElementCount;
+}
+
+/* ---------- Straßennamen in der Landessprache aussprechen ---------- */
+const CC_LANG = { FR: 'fr-FR', LU: 'fr-FR', MC: 'fr-FR', NL: 'nl-NL', DK: 'da-DK', PL: 'pl-PL', CZ: 'cs-CZ', SK: 'sk-SK', HU: 'hu-HU', IT: 'it-IT', SM: 'it-IT', ES: 'es-ES', PT: 'pt-PT', TR: 'tr-TR', GB: 'en-GB', IE: 'en-IE', SE: 'sv-SE', NO: 'nb-NO', FI: 'fi-FI', SI: 'sl-SI', HR: 'hr-HR', RO: 'ro-RO', BG: 'bg-BG', GR: 'el-GR', RS: 'sr-RS', LT: 'lt-LT', LV: 'lv-LV', EE: 'et-EE' };
+function langFor(name, cc) {
+  if (cc === 'BE') return /straat|weg\b|laan|plein|steenweg|lei\b|dreef|kaai|singel|brug/i.test(name) ? 'nl-BE' : 'fr-BE';
+  if (cc === 'CH') return /^(rue|route|chemin|avenue|place|quai|boulevard|esplanade)\b/i.test(name) ? 'fr-CH' : /^(via|piazza|strada|vicolo)\b/i.test(name) ? 'it-CH' : null;
+  return CC_LANG[cc] || null;
+}
+function encode6(pts) {
+  let out = '', pa = 0, po = 0;
+  const enc = v => { v = v < 0 ? ~(v << 1) : v << 1; let r = ''; while (v >= 0x20) { r += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; } return r + String.fromCharCode(v + 63); };
+  for (const p of pts) { const a = Math.round(p.lat * 1e6), o = Math.round(p.lon * 1e6); out += enc(a - pa) + enc(o - po); pa = a; po = o; }
+  return out;
+}
+// Einmal pro Route: in welchem Land liegt welcher Abschnitt?
+async function loadCountries(n) {
+  if (n.ccTried) return; n.ccTried = true;
+  try {
+    const j = await valhalla('trace_attributes', { encoded_polyline: encode6(n.pts), shape_match: 'edge_walk', costing: 'truck',
+      filters: { attributes: ['admin.country_code', 'edge.begin_shape_index', 'node.admin_index'], action: 'include' } }, 30000);
+    const ad = j.admins || [], runs = []; let last = null;
+    for (const e of j.edges || []) { const cc = ad[e.end_node?.admin_index]?.country_code || last; if (cc && cc !== last) { runs.push({ i: e.begin_shape_index || 0, cc }); last = cc; } }
+    n.cc = runs;
+  } catch {}
+}
+function ccAt(i) {
+  const r = nav?.cc; if (!r || !r.length) return hereCC;
+  let c = r[0].cc; for (const x of r) { if (x.i <= i) c = x.cc; else break; } return c;
+}
+const REF = /^[A-Z]{1,3}[ -]?\d/;          // Straßennummern (A 6, E 50, M 955) bleiben deutsch
+let voiceList = [];
+const loadVoiceList = () => { try { voiceList = speechSynthesis.getVoices(); } catch {} };
+if ('speechSynthesis' in window) { loadVoiceList(); speechSynthesis.addEventListener?.('voiceschanged', loadVoiceList); }
+const voiceFor = l => voiceList.find(v => v.lang === l) || voiceList.find(v => v.lang.replace('_', '-').startsWith(l.slice(0, 2)));
+function navSegments(text, m) {
+  const cc = ccAt(m.begin_shape_index);
+  if (!set.sLocalNames || !cc || cc === 'DE' || cc === 'AT') return [{ t: text, l: 'de-DE' }];
+  const sg = m.sign || {}, signTx = ['exit_toward_elements', 'exit_name_elements', 'exit_branch_elements'].flatMap(k => (sg[k] || []).map(e => e.text));
+  const next = nav?.mans[nav.mans.indexOf(m) + 1];   // Kreisverkehr: Name steht beim nächsten Manöver
+  const names = [...new Set([...(m.street_names || []), ...(m.begin_street_names || []), ...(next?.street_names || []), ...signTx])].filter(n => n && n.length > 2 && !REF.test(n)).sort((a, b) => b.length - a.length);
+  let segs = [{ t: text, l: 'de-DE' }];
+  for (const n of names) {
+    const L = langFor(n, cc); if (!L || !voiceFor(L) && voiceList.length) continue;   // keine Stimme für die Sprache: deutsch lassen
+    segs = segs.flatMap(sgm => {
+      if (sgm.l !== 'de-DE' || !sgm.t.includes(n)) return [sgm];
+      const parts = sgm.t.split(n), o = [];
+      parts.forEach((pt, i) => { if (pt) o.push({ t: pt, l: 'de-DE' }); if (i < parts.length - 1) o.push({ t: n, l: L }); });
+      return o;
+    });
+  }
+  return segs.filter(x => /[\p{L}\d]/u.test(x.t));
+}
+function sayNav(text, m) {
+  if (!set.sVoice || !('speechSynthesis' in window)) return;
+  try {
+    for (const sgm of navSegments(text, m)) {
+      const u = new SpeechSynthesisUtterance(sgm.t); u.lang = sgm.l; u.rate = 1.05;
+      const v = voiceFor(sgm.l); if (v) u.voice = v;
+      speechSynthesis.speak(u);
+    }
+  } catch {}
+}
 let rerouting = false;
 async function reroute() {
   if (rerouting || !nav) return; rerouting = true; nav.lastRoute = Date.now();
@@ -1338,5 +1421,5 @@ if (traffic.roads.length && Date.now() - traffic.t > 5 * MIN) loadTraffic();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Für Tests: window.__nl erlaubt das Einspeisen einer Position
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, hazards, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
