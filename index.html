@@ -80,6 +80,7 @@
         <button data-s="work">Andere Arbeit</button>
         <button data-s="rest">Ruhezeit</button>
       </div>
+      <label class="sw"><input type="checkbox" id="sAutoDrive" checked> Automatisch umschalten: Bus fährt → Fahren, Bus steht 2 Minuten → Andere Arbeit</label>
       <div id="dNow" class="now"></div>
       <div id="dBars"></div>
       <p class="muted small">Grundlage: VO (EG) 561/2006, vereinfacht für eine Person ohne Doppelbesatzung. Verbindlich ist immer der Fahrtenschreiber.</p>
@@ -134,6 +135,7 @@
       <label class="sw"><input type="checkbox" id="sMob" checked> Warnung: mobile Blitzer (eigene Meldungen)</label>
       <label class="sw"><input type="checkbox" id="sPol" checked> Warnung: Polizeikontrollen (eigene Meldungen)</label>
       <label class="sw"><input type="checkbox" id="sHeight" checked> Warnung: Durchfahrtshöhe zu niedrig</label>
+      <label class="sw"><input type="checkbox" id="sOnlyRoute" checked> Blitzer und Durchfahrtshöhen nur auf meiner Route bzw. meiner Straße (keine Nebenstraßen)</label>
       <label class="sw"><input type="checkbox" id="sTraffic" checked> Warnung: Stau/Gefahr voraus (Autobahn)</label>
       <label class="sw"><input type="checkbox" id="sVoice" checked> Sprachansage</label>
       <label class="sw"><input type="checkbox" id="sBeep" checked> Warnton</label>
@@ -157,7 +159,7 @@
       <button id="osmReload">Blitzer live abgleichen</button>
       <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
       <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen, Routen) · Karte: OpenFreeMap · Routing: Valhalla/FOSSGIS · Suche: Photon/Nominatim · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
-      <p class="muted small">Version 2.5</p>
+      <p class="muted small">Version 2.6</p>
     </div>
   </section>
 </main>

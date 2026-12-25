@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 for (const id in SET_IDS) {
   const el = $(id);
@@ -37,7 +37,7 @@ for (const id in SET_IDS) {
   el.addEventListener('change', () => {
     set[id] = el.type === 'checkbox' ? el.checked : el.value;
     save('settings', set);
-    if (id === 'sBusH' || id === 'sBusW') renderRestrictions();
+    if (id === 'sBusH' || id === 'sBusW' || id === 'sOnlyRoute') { renderRestrictions(); renderCams(); }
     if (id === 'sFont') applyFont();
     if (id === 'sLimit' || id === 'sVmax') speedUpdate();
     if (id === 'sStyle') map.setStyle(STYLES[set.sStyle] || STYLES.light);
@@ -90,6 +90,7 @@ const lineData = { restr: { type: 'FeatureCollection', features: [] }, route: { 
 function setLines(id, coordsList) {
   lineData[id] = { type: 'FeatureCollection', features: coordsList.map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } })) };
   map.getSource(id)?.setData(lineData[id]);
+  if (id === 'route') setTimeout(() => { hz = null; renderCams(); renderRestrictions(); }, 0);   // neue Route: Blitzer/Engstellen neu zuordnen
 }
 function ensureLayers() {
   const dark = set.sStyle === 'dark';
@@ -229,6 +230,7 @@ function onPos(p) {
   followMe();
   speedUpdate();
   sectionUpdate();
+  autoDrive(me.t);
   save('lastPos', { lat: me.lat, lon: me.lon, z: 14 });
   if (!lastOsmFetch || dist(lastOsmFetch, me) > 12000) fetchOsm(me);
   checkWarnings();
@@ -322,8 +324,14 @@ map.on('moveend', () => {
 });
 function renderCams() {
   layers.cam.clear();
-  if (map.getZoom() < 11.5) return;                // weit herausgezoomt: keine Einzelpunkte
+  const h = routeOnly() ? hazards() : null;
+  if (map.getZoom() < (h ? 8 : 11.5)) return;      // weit herausgezoomt: keine Einzelpunkte
   const inV = viewTest(); let n = 0;
+  if (h) {                                         // Navigation: nur Blitzer auf der Route
+    for (const { c } of h.cams) if (inV(c.lat, c.lon) && ++n <= 400) layers.cam.add(c.lat, c.lon, 'cam', c.maxspeed || 'B', `<b>Fester Blitzer auf deiner Route</b>${c.maxspeed ? '<br>Limit ' + esc(c.maxspeed) : ''}`);
+    for (const { s } of h.secs) if (inV(s.a.lat, s.a.lon)) layers.cam.add(s.a.lat, s.a.lon, 'sec', s.max || 'Ø', `<b>Abschnittskontrolle auf deiner Route</b><br>${s.max ? 'Tempo ' + s.max + ' km/h<br>' : ''}Länge ${esc(fmtDist(s.len))}`);
+    return;
+  }
   for (const c of cams) {
     if (!inV(c.lat, c.lon)) continue;
     layers.cam.add(c.lat, c.lon, 'cam', c.maxspeed || 'B', `<b>Fester Blitzer</b>${c.maxspeed ? '<br>Limit ' + esc(c.maxspeed) : ''}`);
@@ -346,12 +354,66 @@ fetch('cams.json').then(r => r.json()).then(d => {
 const restrictive = () => restr.filter(r => (r.h && r.h < busH() + 0.05) || (r.w && r.w < busW()));
 function renderRestrictions() {
   layers.restr.clear();
-  setLines('restr', restrictive().map(r => r.pts.map(p => [p.lon, p.lat])));
-  for (const r of restrictive()) {
+  const list = routeOnly() ? hazards().restr.map(x => x.r) : restrictive();   // Navigation: nur Engstellen auf der Route
+  setLines('restr', list.map(r => r.pts.map(p => [p.lon, p.lat])));
+  for (const r of list) {
     const label = r.h && r.h < busH() + 0.05 ? r.h.toFixed(2).replace('.', ',') + 'm' : r.w + 't';
     const mid = r.pts[Math.floor(r.pts.length / 2)];
     layers.restr.add(mid.lat, mid.lon, 'height', label, `<b>${r.h && r.h < busH() + 0.05 ? 'Durchfahrtshöhe ' + esc(label) : 'Gewichtsgrenze ' + esc(label)}</b>${r.name ? '<br>' + esc(r.name) : ''}<br>Dein Bus: ${busH().toFixed(2).replace('.', ',')} m / ${busW()} t`);
   }
+}
+
+/* ---------- Nur auf der Route: Blitzer, Abschnittskontrollen, Engstellen ---------- */
+// Während der Navigation zählen nur Punkte, die direkt auf der berechneten Route liegen.
+// Engstellen in Querstraßen (die die Route nur kreuzen) werden ignoriert.
+let hz = null;
+const routeOnly = () => !!(nav && set.sOnlyRoute);
+function routeIndex(n) {
+  if (n._grid) return n._grid;
+  const G = 0.004, grid = new Map();
+  for (let k = 0; k < n.pts.length - 1; k++) {
+    const a = n.pts[k], b = n.pts[k + 1];
+    for (let i = Math.floor(Math.min(a.lat, b.lat) / G); i <= Math.floor(Math.max(a.lat, b.lat) / G); i++)
+      for (let j = Math.floor(Math.min(a.lon, b.lon) / G); j <= Math.floor(Math.max(a.lon, b.lon) / G); j++) {
+        const key = i + ',' + j; if (!grid.has(key)) grid.set(key, []); grid.get(key).push(k);
+      }
+  }
+  return (n._grid = { G, grid });
+}
+// Punkt auf die Route legen: { d: Abstand in m, along: Meter ab Routenstart, brg: Richtung der Route } oder null
+function onRoute(n, p, maxD) {
+  const { G, grid } = routeIndex(n), i = Math.floor(p.lat / G), j = Math.floor(p.lon / G);
+  const kx = Math.cos(rad(p.lat)) * 111320, ky = 110540, seen = new Set();
+  let best = null;
+  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const k of grid.get((i + di) + ',' + (j + dj)) || []) {
+    if (seen.has(k)) continue; seen.add(k);
+    const a = n.pts[k], b = n.pts[k + 1];
+    const ax = (a.lon - p.lon) * kx, ay = (a.lat - p.lat) * ky, dx = (b.lon - a.lon) * kx, dy = (b.lat - a.lat) * ky, L2 = dx * dx + dy * dy;
+    if (!L2) continue;
+    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L2)), d = Math.hypot(ax + t * dx, ay + t * dy);
+    if (d <= maxD && (!best || d < best.d)) best = { d, along: n.cum[k] + t * Math.sqrt(L2), brg: (deg(Math.atan2(dx, dy)) + 360) % 360 };
+  }
+  return best;
+}
+function hazards() {
+  if (!nav) return null;
+  if (hz && hz.nav === nav && hz.nc === cams.length && hz.nr === restr.length && hz.ns === sections.length && hz.h === busH() && hz.w === busW()) return hz;
+  const out = { nav, nc: cams.length, nr: restr.length, ns: sections.length, h: busH(), w: busW(), cams: [], secs: [], restr: [] };
+  for (const c of cams) { const o = onRoute(nav, c, 35); if (o) out.cams.push({ c, along: o.along }); }
+  for (const s of sections) { const o = onRoute(nav, s.a, 40); if (o && angDiff(o.brg, s.dir) < 60) out.secs.push({ s, along: o.along }); }
+  for (const r of restrictive()) {
+    let first = null;
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const a = r.pts[i], b = r.pts[i + 1]; if (dist(a, b) < 2) continue;
+      const m = { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 }, o = onRoute(nav, m, 15);
+      if (!o) continue;
+      const ad = angDiff(bearing(a, b), o.brg);
+      if (ad > 35 && ad < 145) continue;           // kreuzt die Route nur: Querstraße
+      if (!first || o.along < first.along) first = { along: o.along, pt: m };
+    }
+    if (first) out.restr.push({ r, ...first });
+  }
+  return (hz = out);
 }
 
 /* ---------- Eigene Meldungen ---------- */
@@ -401,6 +463,23 @@ let active = null;                 // aktuell angezeigte Warnung
 const warned = new Map();          // id -> Zeitpunkt der Ansage
 function candidates() {
   const list = [];
+  // Navigation und auf der Route: nur was vor dir auf der Route liegt, Abstand entlang der Strecke
+  if (routeOnly() && me && nav.off === 0) {
+    const h = hazards(), ahead = x => x.along > nav.along - 15;
+    if (set.sCam) for (const x of h.cams) if (ahead(x)) { const c = x.c; list.push({ id: c.id, lat: c.lat, lon: c.lon, rd: x.along - nav.along, kind: 'cam', text: 'Blitzer' + (c.maxspeed ? ' · ' + c.maxspeed : ''), speech: 'Achtung Blitzer' + (c.maxspeed ? ', Tempo ' + c.maxspeed : '') }); }
+    if (set.sSec && !sec) for (const x of h.secs) if (ahead(x)) { const s = x.s; list.push({ id: s.id, lat: s.a.lat, lon: s.a.lon, rd: x.along - nav.along, kind: 'cam', text: secLabel(s) + ' · Ø', speech: 'Achtung Abschnittskontrolle' + (s.max ? ', Tempo ' + s.max : '') + ', Länge ' + spokenLen(s.len) + '.' }); }
+    if (set.sHeight) for (const x of h.restr) if (ahead(x)) { const r = x.r, isH = r.h && r.h < busH() + 0.05, val = isH ? r.h.toFixed(2).replace('.', ',') + ' m' : r.w + ' t';
+      list.push({ id: r.id, lat: x.pt.lat, lon: x.pt.lon, rd: x.along - nav.along, kind: 'height', far: true, text: (isH ? 'Durchfahrt nur ' : 'Gewicht max. ') + val, speech: isH ? 'Achtung, Durchfahrtshöhe ' + val.replace(',', ' Komma ') : 'Achtung, Gewichtsgrenze ' + val }); }
+    for (const r of liveReports()) {
+      const d = REP[r.type]; if (!d.alert || !set[d.set]) continue;
+      const o = onRoute(nav, r, 60); if (!o || o.along < nav.along - 15) continue;
+      list.push({ id: r.id, lat: r.lat, lon: r.lon, rd: o.along - nav.along, kind: d.alert, text: d.label, speech: d.say });
+    }
+    if (set.sTraffic) for (const t of traffic.items) if (t.kind === 'warning' && t.jam || t.kind === 'closure')
+      list.push({ id: t.id, lat: t.lat, lon: t.lon, kind: 'traffic', far: true, text: t.kind === 'closure' ? 'Sperrung voraus' : 'Stau voraus', speech: t.kind === 'closure' ? 'Sperrung voraus' : 'Stau voraus' });
+    return list;
+  }
+  // ohne Navigation (oder neben der Route): nur auf der Straße direkt vor dir
   if (set.sCam && me) for (const c of cams) if (Math.abs(c.lat - me.lat) < 0.03 && Math.abs(c.lon - me.lon) < 0.05) list.push({ id: c.id, lat: c.lat, lon: c.lon, kind: 'cam', text: 'Blitzer' + (c.maxspeed ? ' · ' + c.maxspeed : ''), speech: 'Achtung Blitzer' + (c.maxspeed ? ', Tempo ' + c.maxspeed : '') });
   if (set.sSec && me && !sec && me.heading != null) for (const s of sections) {
     if (Math.abs(s.a.lat - me.lat) > 0.03 || Math.abs(s.a.lon - me.lon) > 0.05) continue;
@@ -412,11 +491,12 @@ function candidates() {
     list.push({ id: r.id, lat: r.lat, lon: r.lon, kind: d.alert, text: d.label, speech: d.say });
   }
   if (set.sHeight && me) for (const r of restrictive()) {
-    let best = null, bd = Infinity;
-    for (const p of r.pts) { const d = dist(me, p); if (d < bd) { bd = d; best = p; } }
+    let best = null, bd = Infinity, bi = 0;
+    r.pts.forEach((p, i) => { const d = dist(me, p); if (d < bd) { bd = d; best = p; bi = i; } });
     if (!best) continue;
+    const q = r.pts[bi + 1] || r.pts[bi - 1], rb = q ? bearing(best, q) : null;   // Richtung der gesperrten Straße
     const isH = r.h && r.h < busH() + 0.05, val = isH ? r.h.toFixed(2).replace('.', ',') + ' m' : r.w + ' t';
-    list.push({ id: r.id, lat: best.lat, lon: best.lon, kind: 'height', far: true, text: (isH ? 'Durchfahrt nur ' : 'Gewicht max. ') + val, speech: isH ? 'Achtung, Durchfahrtshöhe ' + val.replace(',', ' Komma ') : 'Achtung, Gewichtsgrenze ' + val });
+    list.push({ id: r.id, lat: best.lat, lon: best.lon, rb, kind: 'height', far: true, text: (isH ? 'Durchfahrt nur ' : 'Gewicht max. ') + val, speech: isH ? 'Achtung, Durchfahrtshöhe ' + val.replace(',', ' Komma ') : 'Achtung, Gewichtsgrenze ' + val });
   }
   if (set.sTraffic) for (const t of traffic.items) if (t.kind === 'warning' && t.jam || t.kind === 'closure')
     list.push({ id: t.id, lat: t.lat, lon: t.lon, kind: 'traffic', far: true, text: t.kind === 'closure' ? 'Sperrung voraus' : 'Stau voraus', speech: t.kind === 'closure' ? 'Sperrung voraus' : 'Stau voraus' });
@@ -427,11 +507,19 @@ function checkWarnings() {
   const v = me.speed || 0, moving = v > 3 && me.heading != null;
   let best = null;
   for (const c of candidates()) {
-    const d = dist(me, c);
+    const d = c.rd ?? dist(me, c);
     const range = c.kind === 'traffic' ? Math.max(2000, v * 120) : c.kind === 'height' ? Math.max(500, Math.min(2500, v * 45)) : Math.max(300, Math.min(1500, v * 30));
     if (d > range) continue;
-    const ahead = moving ? angDiff(me.heading, bearing(me, c)) < 50 : d < 250;
-    if (!ahead) continue;
+    if (c.rd == null) {
+      const ang = moving ? angDiff(me.heading, bearing(me, c)) : 0;
+      const ahead = moving ? ang < 50 : d < 250;
+      if (!ahead) continue;
+      // nur auf meiner Straße: nicht seitlich daneben und keine Querstraßen
+      if (set.sOnlyRoute && moving && c.kind !== 'traffic') {
+        if (d * Math.sin(rad(ang)) > (c.kind === 'height' ? 30 : 60)) continue;
+        if (c.rb != null) { const ad = angDiff(me.heading, c.rb); if (ad > 35 && ad < 145) continue; }
+      }
+    }
     if (!best || d < best.d) best = { ...c, d };
   }
   if (!best) { hideAlert(); return; }
@@ -1084,6 +1172,26 @@ $('trafficList').addEventListener('click', e => {
 setInterval(() => { if (traffic.roads.length && navigator.onLine) loadTraffic(); }, 5 * MIN);
 
 /* ---------- Lenk- und Ruhezeiten (VO 561/2006, vereinfacht) ---------- */
+// Automatik wie beim Fahrtenschreiber: Bus fährt → Fahren, Bus steht 2 min → Andere Arbeit.
+// Eine eingetragene Ruhezeit (z. B. als Beifahrer) wird nie automatisch überschrieben.
+let mvStart = null, stopStart = null;
+function autoDrive(now) {
+  if (!set.sAutoDrive || !me || now - me.t > 20000) return;      // nur mit frischem GPS
+  const v = (me.speed || 0) * 3.6, last = dlog[dlog.length - 1], cur = last?.s;
+  if (v > 10) {
+    stopStart = null; mvStart ??= me.t;
+    if (cur !== 'drive' && cur !== 'rest' && now - mvStart >= 10000) setAuto('drive', mvStart, last);
+  } else if (v < 4) {
+    mvStart = null; stopStart ??= me.t;
+    if (cur === 'drive' && now - stopStart >= 2 * MIN) setAuto('work', stopStart, last);
+  }
+}
+function setAuto(s, t, last) {
+  dlog.push({ t: Math.max(t, last ? last.t + 1000 : 0), s, auto: true }); saveDrive();
+  info('Lenkzeit automatisch: ' + SLABEL[s]);
+  setTimeout(() => { if ($('mapInfo').textContent.startsWith('Lenkzeit automatisch')) info(''); }, 8000);
+}
+setInterval(() => autoDrive(Date.now()), 15000);
 let dlog = load('drivelog', []);
 const SLABEL = { drive: 'Fahren', break: 'Pause', work: 'Andere Arbeit', rest: 'Ruhezeit' };
 document.querySelectorAll('#dStatus button').forEach(b => b.addEventListener('click', () => {
@@ -1135,7 +1243,7 @@ function renderDrive() {
   html += bar('Wochenlenkzeit', c.week, 56 * H, 'Seit Montag 0:00 Uhr, höchstens 56 h.');
   html += bar('Doppelwoche', c.week + c.prevWeek, 90 * H, `Diese und letzte Woche zusammen höchstens 90 h (letzte Woche: ${fmtDur(c.prevWeek)}).`);
   $('dBars').innerHTML = html;
-  $('dLog').innerHTML = dlog.slice(-40).reverse().map(e => `<li><span class="t">${SLABEL[e.s]}</span>
+  $('dLog').innerHTML = dlog.slice(-40).reverse().map(e => `<li><span class="t">${SLABEL[e.s]}${e.auto ? ' <small class="muted">(automatisch)</small>' : ''}</span>
     <div class="acts"><input type="datetime-local" value="${toLocalInput(e.t)}" data-edit="${e.t}" aria-label="Zeitpunkt ändern" style="flex:1;min-width:200px">
     <button data-deld="${e.t}">Löschen</button></div></li>`).join('');
 }
@@ -1208,5 +1316,5 @@ if (traffic.roads.length && Date.now() - traffic.t > 5 * MIN) loadTraffic();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Für Tests: window.__nl erlaubt das Einspeisen einer Position
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, hazards, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
