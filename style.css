@@ -189,9 +189,9 @@ body.navigating #sideBar .navonly{display:block}
 .slower,.faster{white-space:nowrap}
 
 /* Blitzer-Totenkopf */
-#skull{position:absolute;left:50%;top:46%;z-index:6;width:var(--sz,80px);height:var(--sz,80px);transform:translate(-50%,-50%);pointer-events:none;transition:width .6s,height .6s;filter:drop-shadow(0 4px 12px rgba(0,0,0,.6));animation:skull 1s ease-in-out infinite}
+#skull{position:absolute;left:50%;top:46%;z-index:6;width:var(--sz,80px);height:var(--sz,80px);transform:translate(-50%,-50%);pointer-events:none;transition:width .6s,height .6s;filter:drop-shadow(0 4px 12px rgba(0,0,0,.6));animation:skull .35s linear infinite}
 #skull[hidden]{display:none}
 #skull svg{width:100%;height:100%;display:block}
-#skull.near{animation-duration:.45s}
-@keyframes skull{50%{transform:translate(-50%,-50%) scale(1.12);opacity:.8}}
+#skull.near{animation-duration:.16s}
+@keyframes skull{0%,100%{transform:translate(-50%,-50%) rotate(0)}20%{transform:translate(calc(-50% - 6px),calc(-50% + 3px)) rotate(-8deg)}40%{transform:translate(calc(-50% + 6px),calc(-50% - 3px)) rotate(7deg) scale(1.06)}60%{transform:translate(calc(-50% - 5px),calc(-50% - 2px)) rotate(-6deg)}80%{transform:translate(calc(-50% + 5px),calc(-50% + 3px)) rotate(8deg) scale(1.04)}}
 @media (prefers-reduced-motion:reduce){#skull{animation:none}}

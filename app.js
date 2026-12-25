@@ -528,7 +528,9 @@ function checkWarnings() {
   if (!last || Date.now() - last > 10 * MIN) {
     warned.set(best.id, Date.now());
     beep(best.kind === 'height' ? 3 : 2);
-    say(best.id.startsWith('sec') ? best.speech.replace('Achtung Abschnittskontrolle', 'Achtung, in ' + spokenDist(best.d) + ' Abschnittskontrolle') : best.speech + ' in ' + spokenDist(best.d));
+    let msg = best.id.startsWith('sec') ? best.speech.replace('Achtung Abschnittskontrolle', 'Achtung, in ' + spokenDist(best.d) + ' Abschnittskontrolle') : best.speech + ' in ' + spokenDist(best.d);
+    if (best.kind === 'cam') msg = 'Achtung, dein Führerschein ist in Gefahr! ' + msg.replace(/^Achtung,? /, '');
+    say(msg);
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
   }
   // Blitzer: bei 100 m nochmal ein deutliches Signal
