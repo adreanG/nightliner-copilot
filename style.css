@@ -187,3 +187,11 @@ body.navigating #sideBar .navonly{display:block}
 #altList button{min-height:42px;padding:4px 14px;flex:none}
 .slower{color:#ff8a8a}.faster{color:#7ee2a8}
 .slower,.faster{white-space:nowrap}
+
+/* Blitzer-Totenkopf */
+#skull{position:absolute;left:50%;top:46%;z-index:6;width:var(--sz,80px);height:var(--sz,80px);transform:translate(-50%,-50%);pointer-events:none;transition:width .6s,height .6s;filter:drop-shadow(0 4px 12px rgba(0,0,0,.6));animation:skull 1s ease-in-out infinite}
+#skull[hidden]{display:none}
+#skull svg{width:100%;height:100%;display:block}
+#skull.near{animation-duration:.45s}
+@keyframes skull{50%{transform:translate(-50%,-50%) scale(1.12);opacity:.8}}
+@media (prefers-reduced-motion:reduce){#skull{animation:none}}

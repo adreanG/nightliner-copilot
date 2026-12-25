@@ -30,6 +30,7 @@
       <div class="nb-sub"><span id="nbRest"></span><button id="viaClear" class="ghost" hidden></button><button id="navStop" class="ghost">Navi beenden</button></div>
     </div>
     <div id="alert" hidden></div>
+    <div id="skull" hidden aria-hidden="true"><svg viewBox="0 0 100 112"><path fill="#e3001b" stroke="#fff" stroke-width="3" d="M50 5C25 5 9 22 9 45c0 14 6 24 16 30v16c0 4 3 7 7 7h36c4 0 7-3 7-7V75c10-6 16-16 16-30C91 22 75 5 50 5z"/><ellipse cx="33" cy="47" rx="12" ry="13" fill="#1b0000"/><ellipse cx="67" cy="47" rx="12" ry="13" fill="#1b0000"/><path d="M50 60l-8 13h16z" fill="#1b0000"/><path d="M38 84v13M46 84v13M54 84v13M62 84v13" stroke="#1b0000" stroke-width="3.5" stroke-linecap="round"/></svg></div>
     <button id="destBtn" class="primary">Ziel</button>
     <div id="sideBar">
       <button id="overBtn" class="navonly">Gesamtstrecke</button>
@@ -131,6 +132,7 @@
       </label>
       <label class="sw"><input type="checkbox" id="s3d" checked> 3D-Ansicht mit Gebäuden</label>
       <label class="sw"><input type="checkbox" id="sCam" checked> Warnung: feste Blitzer</label>
+      <label class="sw"><input type="checkbox" id="sSkull" checked> Blitzer: rote Totenköpfe auf dem Display (werden beim Näherkommen größer)</label>
       <label class="sw"><input type="checkbox" id="sSec" checked> Warnung: Abschnittskontrollen (Durchschnittstempo)</label>
       <label class="sw"><input type="checkbox" id="sMob" checked> Warnung: mobile Blitzer (eigene Meldungen)</label>
       <label class="sw"><input type="checkbox" id="sPol" checked> Warnung: Polizeikontrollen (eigene Meldungen)</label>
@@ -159,7 +161,7 @@
       <button id="osmReload">Blitzer live abgleichen</button>
       <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
       <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen, Routen) · Karte: OpenFreeMap · Routing: Valhalla/FOSSGIS · Suche: Photon/Nominatim · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
-      <p class="muted small">Version 2.6</p>
+      <p class="muted small">Version 2.7</p>
     </div>
   </section>
 </main>

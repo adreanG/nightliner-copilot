@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 for (const id in SET_IDS) {
   const el = $(id);
@@ -520,7 +520,7 @@ function checkWarnings() {
         if (c.rb != null) { const ad = angDiff(me.heading, c.rb); if (ad > 35 && ad < 145) continue; }
       }
     }
-    if (!best || d < best.d) best = { ...c, d };
+    if (!best || d < best.d) best = { ...c, d, range };
   }
   if (!best) { hideAlert(); return; }
   showAlert(best);
@@ -531,13 +531,25 @@ function checkWarnings() {
     say(best.id.startsWith('sec') ? best.speech.replace('Achtung Abschnittskontrolle', 'Achtung, in ' + spokenDist(best.d) + ' Abschnittskontrolle') : best.speech + ' in ' + spokenDist(best.d));
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
   }
+  // Blitzer: bei 100 m nochmal ein deutliches Signal
+  if (best.kind === 'cam' && best.d <= 100 && !(Date.now() - (warned.get(best.id + ':100') || 0) < 10 * MIN)) {
+    warned.set(best.id + ':100', Date.now());
+    beep(4); if (navigator.vibrate) navigator.vibrate([300, 100, 300, 100, 300]);
+  }
 }
 function showAlert(a) {
   const el = $('alert'); el.hidden = false; el.className = a.kind;
   el.innerHTML = `<span>${esc(a.text)}</span><span class="d">${esc(fmtDist(a.d))}</span>`;
   active = a;
+  // Blitzer: roter Totenkopf, der beim Näherkommen immer größer wird
+  const sk = $('skull');
+  if (a.kind === 'cam' && set.sSkull) {
+    const f = Math.max(0, Math.min(1, 1 - a.d / (a.range || 1000)));
+    sk.style.setProperty('--sz', Math.round(70 + f * 200) + 'px');
+    sk.classList.toggle('near', a.d <= 100); sk.hidden = false;
+  } else sk.hidden = true;
 }
-function hideAlert() { $('alert').hidden = true; active = null; }
+function hideAlert() { $('alert').hidden = true; $('skull').hidden = true; active = null; }
 setInterval(() => renderReports(), 5 * MIN);
 
 
@@ -827,7 +839,7 @@ function navUpdate() {
   $('nbDist').textContent = fmtDist(md);
   $('nbText').textContent = m.instruction || '';
   const remSec = nav.time * (rest / (nav.total || 1));
-  $('nbRest').textContent = `Noch ${fmtDist(rest)} · Ankunft ${fmtTime(Date.now() + remSec * 1000)}`;
+  nav.rest = rest; nav.remSec = remSec; nbRestShow();
   // Ansagen: früh (Vorankündigung) und kurz vorher
   const v = me.speed || 0, key = m.begin_shape_index;
   const far = Math.max(400, Math.min(2000, v * 35)), near = Math.max(50, v * 7);
@@ -843,6 +855,14 @@ function navUpdate() {
     say('Ziel erreicht.', false); stopNav(); info('Ziel erreicht.');
   }
 }
+// Unter dem Manöver abwechselnd Ankunftszeit und Restfahrzeit (alle 4 Sekunden)
+const fmtRemain = sec => { const m = Math.max(1, Math.round(sec / 60)), h = Math.floor(m / 60); return h ? h + ' h ' + String(m % 60).padStart(2, '0') + ' min' : m + ' min'; };
+function nbRestShow() {
+  if (!nav || nav.rest == null) return;
+  const showEta = Math.floor(Date.now() / 4000) % 2 === 0;
+  $('nbRest').textContent = `Noch ${fmtDist(nav.rest)} · ` + (showEta ? `Ankunft ${fmtTime(Date.now() + nav.remSec * 1000)}` : `Restzeit ${fmtRemain(nav.remSec)}`);
+}
+setInterval(nbRestShow, 1000);
 let rerouting = false;
 async function reroute() {
   if (rerouting || !nav) return; rerouting = true; nav.lastRoute = Date.now();
@@ -1316,5 +1336,5 @@ if (traffic.roads.length && Date.now() - traffic.t > 5 * MIN) loadTraffic();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Für Tests: window.__nl erlaubt das Einspeisen einer Position
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, hazards, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, hazards, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
