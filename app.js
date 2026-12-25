@@ -123,6 +123,7 @@ function followMe(force) {
   if (nav && set.s3d) {
     if (me.speed > 2 && me.heading != null) o.bearing = me.heading;
     o.pitch = 60; o.zoom = me.speed > 22 ? 14.5 : me.speed > 13 ? 15.5 : 16.5;
+    if (nav.md != null && nav.md < 400) o.zoom = Math.max(o.zoom, 17);   // Abbiegen naht: näher heranzoomen
     o.padding = { top: Math.round(map.getContainer().clientHeight * 0.45), bottom: 0, left: 0, right: 0 };
   } else if (!nav) { o.padding = { top: 0, bottom: 0, left: 0, right: 0 };
   }
@@ -700,6 +701,7 @@ async function requestRoute(from, to, costing = 'truck', exclude = [], vias = []
   if (exclude.length) body.exclude_locations = exclude;
   const j = await valhalla('route', body);
   if (!j.trip) throw new Error('keine Route');
+  j.trip._body = body;                 // für die Fahrspur-Abfrage derselben Route
   return j.trip;
 }
 /* Prüft eine Bus-Route Straße für Straße (OpenStreetMap-Daten):
@@ -783,7 +785,7 @@ function tripGeo(trip) {
 function buildNav(trip, dest) {
   const g = tripGeo(trip), pts = g.pts, cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
-  return { dest, pts, cum, total: cum[cum.length - 1], time: trip.summary.time, mans: g.mans, idx: 0, said: new Set(), off: 0, lastRoute: Date.now(), along: 0 };
+  return { dest, pts, cum, total: cum[cum.length - 1], time: trip.summary.time, mans: g.mans, idx: 0, said: new Set(), off: 0, lastRoute: Date.now(), along: 0, body: trip._body };
 }
 async function startNav(dest, vias = [], keepView = false) {
   if (watchId === null) $('startBtn').click();
@@ -821,7 +823,7 @@ async function startNav(dest, vias = [], keepView = false) {
 }
 function fmtSpoken(sec) { const h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60); return (h ? h + (h === 1 ? ' Stunde ' : ' Stunden ') : '') + m + ' Minuten'; }
 function stopNav() {
-  nav = null; document.body.classList.remove('navigating', 'nb-far'); $('navBanner').hidden = true; renderVias(); clearAlts();
+  nav = null; document.body.classList.remove('navigating', 'nb-far', 'nb-close'); $('navBanner').hidden = true; renderVias(); clearAlts();
   setLines('route', []); map.easeTo({ pitch: set.s3d ? 50 : 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 }
 $('navStop').addEventListener('click', stopNav);
@@ -856,6 +858,8 @@ function navUpdate() {
   $('nbText').textContent = (m.sign && SHORT[m.type]) || m.instruction || '';
   // Erst 2 km vorher groß einblenden (mit Ausfahrt-Schild), sonst schmale Leiste
   document.body.classList.toggle('nb-far', md > 2000);
+  document.body.classList.toggle('nb-close', md < 800);      // kurz vorher: Spuren groß
+  nav.md = md;
   if (nav.signKey !== m.begin_shape_index) { nav.signKey = m.begin_shape_index; renderSign(m); }
   const remSec = nav.time * (rest / (nav.total || 1));
   nav.rest = rest; nav.remSec = remSec; nbRestShow();
@@ -865,10 +869,15 @@ function navUpdate() {
   if (md < far && md > near + 150 && !nav.said.has(key + 'f') && m.type !== 4 && m.type !== 5 && m.type !== 6) {
     nav.said.add(key + 'f');
     sayNav('In ' + spokenDist(md) + ' ' + lc(m.verbal_transition_alert_instruction || m.instruction), m);
+    if (m.tight) { say(m.tight.speech, false); beep(2); }
   }
+  // Einordnen: auf schneller Straße früh genug (bis 1,5 km), in der Stadt etwa 300 m vorher
+  const lh = laneHint(m.lanes);
+  if (lh && md < Math.max(300, Math.min(1500, v * 60)) && md > near + 50 && !nav.said.has(key + 'l')) { nav.said.add(key + 'l'); say(lh.speech, false); }
   if (md <= near && !nav.said.has(key + 'n')) {
     nav.said.add(key + 'n');
     sayNav(m.verbal_pre_transition_instruction || m.instruction, m);
+    if (m.tight && !nav.said.has(key + 'f')) { say(m.tight.speech, false); beep(2); }
   }
   if ((m.type === 4 || m.type === 5 || m.type === 6) && rest < 40) {
     say('Ziel erreicht.', false); stopNav(); info('Ziel erreicht.');
@@ -896,6 +905,13 @@ function renderSign(m) {
   if (name.length) add('sg-name', name.join(' · '));
   if (toward.length) add('sg-to', 'Richtung ' + toward.join(' · '));
   if (streets.length) add('sg-st', '→ ' + streets.join(', '));
+  const lh = laneHint(m.lanes);
+  if (lh) {
+    const box = document.createElement('div'); box.className = 'lanes';
+    for (const l of m.lanes) { const x = document.createElement('span'); x.className = 'lane' + (l.ok ? ' ok' : ''); x.textContent = l.ind.map(d => LANE_ARROW[d] || '↑').join(''); box.append(x); }
+    el.append(box); add('sg-lh', lh.text);
+  }
+  if (m.tight) add('sg-tight', m.tight.text);
   el.hidden = !el.childElementCount;
 }
 
@@ -917,19 +933,19 @@ async function loadCountries(n) {
   if (n.ccTried) return; n.ccTried = true;
   try {
     const j = await valhalla('trace_attributes', { encoded_polyline: encode6(n.pts), shape_match: 'edge_walk', costing: 'truck',
-      filters: { attributes: ['admin.country_code', 'edge.begin_shape_index', 'edge.end_shape_index', 'node.admin_index', 'edge.speed_limit', 'edge.road_class', 'edge.use', 'edge.roundabout', 'edge.names'], action: 'include' } }, 30000);
+      filters: { attributes: ['admin.country_code', 'edge.begin_shape_index', 'edge.end_shape_index', 'node.admin_index', 'edge.speed_limit', 'edge.road_class', 'edge.use', 'edge.roundabout', 'edge.names', 'edge.way_id'], action: 'include' } }, 30000);
     const ad = j.admins || [], runs = [], refs = new Set(); let last = null;
     n.edges = [];
     for (const e of j.edges || []) {
       const cc = ad[e.end_node?.admin_index]?.country_code || last;
       if (cc && cc !== last) { runs.push({ i: e.begin_shape_index || 0, cc }); last = cc; }
       const sl = e.speed_limit;
-      n.edges.push({ a: e.begin_shape_index || 0, b: e.end_shape_index || 0, lim: typeof sl === 'number' && sl > 0 && sl < 200 ? sl : null, unl: sl === 'unlimited' || sl === 255, cls: e.road_class || '', use: e.use || '', rb: !!e.roundabout });
+      n.edges.push({ a: e.begin_shape_index || 0, b: e.end_shape_index || 0, lim: typeof sl === 'number' && sl > 0 && sl < 200 ? sl : null, unl: sl === 'unlimited' || sl === 255, cls: e.road_class || '', use: e.use || '', rb: !!e.roundabout, w: e.way_id });
       if (cc === 'DE' && e.road_class === 'motorway') for (const nm of e.names || []) { const m = /^A ?(\d{1,3})$/.exec(nm); if (m) refs.add('A' + m[1]); }
     }
     n.cc = runs; n.abRefs = [...refs];
     n.curves = computeCurves(n);
-    loadRoadworks(n);
+    loadRoadworks(n); loadLanes(n); loadTurnChecks(n);
   } catch {}
 }
 function edgeAtIdx(n, i) {
@@ -937,6 +953,81 @@ function edgeAtIdx(n, i) {
   let lo = 0, hi = E.length - 1;
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (E[mid].a <= i) lo = mid; else hi = mid - 1; }
   return E[lo];
+}
+
+/* ---------- Fahrspuren: rechtzeitig richtig einordnen ---------- */
+// Dieselbe Route noch einmal im OSRM-Format holen, das enthält die Spuren (aus OSM turn:lanes)
+async function loadLanes(n) {
+  if (!n.body) return;
+  try {
+    const j = await valhalla('route', { ...n.body, format: 'osrm', banner_instructions: true }, 30000);
+    const steps = (j.routes?.[0]?.legs || []).flatMap(l => l.steps || []);
+    steps.forEach((st, k) => {
+      if (!k) return;
+      const loc = st.maneuver?.location; if (!loc) return;
+      const ban = (steps[k - 1].bannerInstructions || []).slice(-1)[0];
+      let lanes = (ban?.sub?.components || []).filter(c => c.type === 'lane').map(c => ({ ind: c.directions || [], ok: !!c.active }));
+      if (lanes.length < 2) lanes = (st.intersections?.[0]?.lanes || []).map(l => ({ ind: l.indications || [], ok: !!l.valid }));
+      if (lanes.length < 2 || lanes.every(l => l.ok) || !lanes.some(l => l.ok)) return;   // nichts zum Einordnen
+      const p = { lat: loc[1], lon: loc[0] };
+      let bi = -1, bd = 30;
+      n.mans.forEach((m, i) => { const q = n.pts[Math.min(m.begin_shape_index, n.pts.length - 1)], d = dist(p, q); if (d < bd) { bd = d; bi = i; } });
+      if (bi >= 0) n.mans[bi].lanes = lanes;
+    });
+    if (nav === n) n.signKey = null;
+  } catch {}
+}
+const LANE_ARROW = { 'sharp left': '↰', left: '←', 'slight left': '↖', straight: '↑', 'slight right': '↗', right: '→', 'sharp right': '↱', uturn: '↶', none: '↑' };
+function laneHint(lanes) {
+  if (!lanes) return null;
+  const n = lanes.length, ok = lanes.map((l, i) => l.ok ? i : -1).filter(i => i >= 0), k = ok.length;
+  const side = ok[k - 1] === n - 1 && ok[0] > 0 ? 'rechts' : ok[0] === 0 && ok[k - 1] < n - 1 ? 'links' : 'in der Mitte';
+  const ORD = ['erste', 'zweite', 'dritte', 'vierte', 'fünfte', 'sechste'];
+  if (side === 'in der Mitte' && k === 1) {
+    const fromL = ok[0] < n - 1 - ok[0], pos = fromL ? ok[0] : n - 1 - ok[0], w = (ORD[pos] || (pos + 1) + '.') + ' Spur von ' + (fromL ? 'links' : 'rechts');
+    return { text: 'Einordnen · ' + w[0].toUpperCase() + w.slice(1), speech: 'Bitte auf die ' + w + ' einordnen.' };
+  }
+  const which = k === 1 ? (side === 'rechts' ? 'rechte Spur' : 'linke Spur') : `${k} Spuren möglich`;
+  return { text: (side === 'in der Mitte' ? 'Mittig' : side[0].toUpperCase() + side.slice(1)) + ' einordnen · ' + which, speech: 'Bitte ' + side + ' einordnen, ' + which + '.' };
+}
+
+/* ---------- Enge Einfahrt: Bescheid geben, damit der Bus weit ausholt ---------- */
+const TURNS = new Set([9, 10, 11, 12, 13, 14, 15, 16]);
+function pointAtAlong(n, s) {
+  s = Math.max(0, Math.min(n.total, s)); let i = n.cum.findIndex(c => c >= s); if (i <= 0) return n.pts[0];
+  const a = n.pts[i - 1], b = n.pts[i], L = n.cum[i] - n.cum[i - 1], t = L ? (s - n.cum[i - 1]) / L : 0;
+  return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+}
+function tightReason(t, angle) {
+  const hw = t.highway || '', oneway = ['yes', '1', '-1'].includes(t.oneway), w = num(t.width) || num(t['width:carriageway']);
+  if (w && w < (oneway ? 3.5 : 5.5)) return 'Straße nur ' + String(w).replace('.', ',') + ' m breit';
+  if (['living_street', 'service', 'track'].includes(hw)) return 'Enge Zufahrt';
+  if (['residential', 'unclassified'].includes(hw) && angle >= 100) return 'Spitzer Winkel in schmale Straße';
+  if (angle >= 135 && !/_link$/.test(hw)) return 'Sehr spitzer Abbiegewinkel';
+  return null;
+}
+async function loadTurnChecks(n) {
+  try {
+    const list = [];
+    for (const m of n.mans) {
+      if (!TURNS.has(m.type)) continue;
+      const e = edgeAtIdx(n, m.begin_shape_index + 1); if (!e || !e.w) continue;
+      const s = n.cum[Math.min(m.begin_shape_index, n.cum.length - 1)];
+      const angle = angDiff(bearing(pointAtAlong(n, s - 25), pointAtAlong(n, s)), bearing(pointAtAlong(n, s), pointAtAlong(n, s + 25)));
+      list.push({ m, w: e.w, angle });
+    }
+    const ids = [...new Set(list.map(x => x.w))], tags = {};
+    for (let i = 0; i < ids.length; i += 150) {
+      const r = await fetch('https://api.openstreetmap.org/api/0.6/ways.json?ways=' + ids.slice(i, i + 150).join(','));
+      if (!r.ok) return;
+      for (const w of (await r.json()).elements) tags[w.id] = w.tags || {};
+    }
+    for (const x of list) {
+      const why = tightReason(tags[x.w] || {}, x.angle);
+      if (why) x.m.tight = { text: '⚠ Enge Einfahrt · ' + why + ' · weit ausholen', speech: 'Achtung, enge Einfahrt. ' + why + '. Weit ausholen und langsam einfahren.' };
+    }
+    if (nav === n) n.signKey = null;
+  } catch {}
 }
 
 /* ---------- Gefährliche Kurven aus der Routenform ---------- */
@@ -1520,5 +1611,5 @@ if (traffic.roads.length && Date.now() - traffic.t > 5 * MIN) loadTraffic();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Für Tests: window.__nl erlaubt das Einspeisen einer Position
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
