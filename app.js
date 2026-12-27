@@ -1352,12 +1352,25 @@ async function geocode(q) {
   }
 }
 let destResults = [], destTimer = null;
+// Die letzten 3 gewählten Adressen, 72 Stunden lang
+const RECENT_TTL = 72 * H;
+const recentDests = () => load('recentDest', []).filter(r => Date.now() - r.t < RECENT_TTL).slice(0, 3);
+function rememberDest(r) {
+  const list = recentDests().filter(x => x.name !== r.name && dist(x, r) > 50);
+  list.unshift({ name: r.name, sub: (r.recent ? r.osub : r.sub) || '', lat: r.lat, lon: r.lon, t: Date.now() });
+  save('recentDest', list.slice(0, 3));
+}
+function agoText(t) { const m = Math.round((Date.now() - t) / MIN); return m < 60 ? 'vor ' + Math.max(1, m) + ' min' : 'vor ' + Math.round(m / 60) + ' h'; }
+function defaultDest() {
+  const today = todayStr();
+  const recent = recentDests().map(r => ({ ...r, recent: true, osub: r.sub, sub: '🕘 Zuletzt gesucht · ' + agoText(r.t) + (r.sub ? ' · ' + r.sub : '') }));
+  const stops = tour.filter(s => s.date >= today).slice(0, 4).map(s => ({ tour: s, name: s.city + (s.venue ? ' · ' + s.venue : ''), sub: s.addr || 'Tourplan' }));
+  destResults = [...recent, ...stops];
+  renderDest();
+}
 function openDest() {
   $('destVeh').textContent = `${busL()} m lang, ${busH().toFixed(2).replace('.', ',')} m hoch, ${busW()} t`;
-  const today = todayStr();
-  const stops = tour.filter(s => s.date >= today).slice(0, 4);
-  destResults = stops.map(s => ({ tour: s, name: s.city + (s.venue ? ' · ' + s.venue : ''), sub: s.addr || 'Tourplan' }));
-  renderDest(); $('destQ').value = ''; $('destDlg').showModal(); setTimeout(() => $('destQ').focus(), 50);
+  $('destQ').value = ''; defaultDest(); $('destDlg').showModal(); setTimeout(() => $('destQ').focus(), 50);
 }
 function renderDest() {
   $('destList').innerHTML = destResults.map((r, i) => `<li><button class="dest" data-i="${i}"><span class="t">${esc(r.name)}</span><br><span class="m">${esc(r.sub)}</span></button></li>`).join('');
@@ -1366,7 +1379,7 @@ $('destBtn').addEventListener('click', openDest);
 $('destCancel').addEventListener('click', () => $('destDlg').close());
 $('destQ').addEventListener('input', () => {
   clearTimeout(destTimer);
-  const q = $('destQ').value.trim(); if (q.length < 3) return;
+  const q = $('destQ').value.trim(); if (q.length < 3) { if (!q) defaultDest(); return; }
   destTimer = setTimeout(async () => {
     try { destResults = await geocode(q); renderDest(); if (!destResults.length) $('destList').innerHTML = '<li class="m">Nichts gefunden.</li>'; }
     catch { $('destList').innerHTML = '<li class="m">Suche gerade nicht erreichbar.</li>'; }
@@ -1382,6 +1395,7 @@ $('destList').addEventListener('click', async e => {
     try { const g = await geocode(q); if (!g.length) throw new Error(); r = g[0]; }
     catch { info('Adresse aus dem Tourplan nicht gefunden: ' + q); return; }
   }
+  rememberDest(r);
   showView('map'); startNav({ lat: r.lat, lon: r.lon, name: r.name });
 });
 
