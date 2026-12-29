@@ -959,7 +959,24 @@ function navUpdate() {
   document.body.classList.toggle('nb-close', md < 800);      // kurz vorher: Spuren groß
   nav.md = md;
   if (nav.signKey !== m.begin_shape_index) { nav.signKey = m.begin_shape_index; renderSign(m); }
-  const remSec = nav.time * (rest / (nav.total || 1));
+  // Restzeit: geplant mit erlaubtem Höchsttempo, korrigiert mit deinem echten Durchschnitt
+  let remSec = nav.time * (rest / (nav.total || 1));
+  if (nav.tcum) {
+    if (!navStats || dist(navStats.dest, nav.dest) > 100) navStats = { dest: nav.dest, actual: 0, planned: 0, driven: 0, stop: 0 };
+    const S = navStats;
+    if (S.lastNav === nav && S.lastT && along >= S.lastAlong) {
+      const dt = (me.t - S.lastT) / 1000;
+      if (dt > 0 && dt < 60) {
+        S.stop = (me.speed || 0) < 1 ? S.stop + dt : 0;
+        if (S.stop <= 120) { S.actual += dt; S.planned += tAt(nav, along) - tAt(nav, S.lastAlong); S.driven += along - S.lastAlong; }   // lange Pausen zählen nicht
+      }
+    }
+    S.lastNav = nav; S.lastT = me.t; S.lastAlong = along;
+    let k = 1;
+    if (S.planned > 60) { const w = Math.min(1, S.driven / 20000); k = 1 + (Math.max(0.8, Math.min(2.5, S.actual / S.planned)) - 1) * w; }
+    nav.k = k; nav.avg = S.actual > 120 && S.driven > 500 ? Math.round(S.driven / S.actual * 3.6) : null;
+    remSec = Math.max(0, nav.planTime - tAt(nav, along)) * k;
+  }
   nav.rest = rest; nav.remSec = remSec; nbRestShow();
   // Ansagen: früh (Vorankündigung) und kurz vorher
   const v = me.speed || 0, key = m.begin_shape_index;
@@ -988,6 +1005,7 @@ function nbRestShow() {
   $('niEta').textContent = fmtTime(Date.now() + nav.remSec * 1000);
   $('niDist').textContent = fmtDist(nav.rest);
   $('niTime').textContent = fmtRemain(nav.remSec);
+  $('niTimeL').textContent = nav.avg ? 'Rest · Ø ' + nav.avg : 'Restzeit';
   const showEta = Math.floor(Date.now() / 4000) % 2 === 0;
   $('nbRest').textContent = `Noch ${fmtDist(nav.rest)} · ` + (showEta ? `Ankunft ${fmtTime(Date.now() + nav.remSec * 1000)}` : `Restzeit ${fmtRemain(nav.remSec)}`);
 }
@@ -1046,6 +1064,8 @@ async function loadCountries(n) {
     }
     n.cc = runs; n.abRefs = [...refs];
     n.curves = computeCurves(n);
+    computePlan(n);
+    if (nav === n) { navUpdate(); nbRestShow(); }
     loadRoadworks(n); loadLanes(n); loadTurnChecks(n);
   } catch {}
 }
@@ -1129,6 +1149,35 @@ async function loadTurnChecks(n) {
     }
     if (nav === n) n.signKey = null;
   } catch {}
+}
+
+/* ---------- Fahrzeit mit erlaubtem Höchsttempo ---------- */
+let navStats = null;   // gefahrene Zeit/Strecke für die Korrektur (bleibt bei Neuberechnung erhalten)
+function allowedKmh(e, cc) {
+  let v = e.lim || (e.unl || e.cls === 'motorway' ? 999 : null); if (!v) return null;
+  v = Math.min(v, vmax());
+  if (v > 80 && (cc === 'DE' || cc === 'AT') && e.cls !== 'motorway' && e.cls !== 'trunk') v = 80;   // Reisebus außerorts
+  return v;
+}
+function ccOf(n, i) { let c = n.cc?.[0]?.cc || hereCC; for (const x of n.cc || []) { if (x.i <= i) c = x.cc; else break; } return c; }
+function computePlan(n) {
+  const N = n.pts.length, seg = new Float64Array(N), M = n.mans;
+  // Grundlage: Zeit des Routenservers je Abschnitt (für Straßen ohne eingetragenes Limit)
+  for (let k = 0; k < M.length; k++) {
+    const a = M[k].begin_shape_index, b = k + 1 < M.length ? M[k + 1].begin_shape_index : N - 1, L = n.cum[b] - n.cum[a];
+    if (L > 0) for (let i = a; i < b; i++) seg[i] = (M[k].time || 0) * (n.cum[i + 1] - n.cum[i]) / L;
+  }
+  // wo das Limit bekannt ist: Strecke / erlaubtes Höchsttempo
+  for (const e of n.edges) { const v = allowedKmh(e, ccOf(n, e.a)); if (v) for (let i = e.a; i < e.b && i < N - 1; i++) seg[i] = (n.cum[i + 1] - n.cum[i]) / (v / 3.6); }
+  const t = new Float64Array(N); for (let i = 1; i < N; i++) t[i] = t[i - 1] + seg[i - 1];
+  n.tcum = t; n.planTime = t[N - 1];
+}
+function tAt(n, along) {
+  const c = n.cum; let lo = 0, hi = c.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (c[mid] <= along) lo = mid; else hi = mid - 1; }
+  if (lo >= c.length - 1) return n.tcum[c.length - 1];
+  const L = c[lo + 1] - c[lo], f = L ? (along - c[lo]) / L : 0;
+  return n.tcum[lo] + (n.tcum[lo + 1] - n.tcum[lo]) * f;
 }
 
 /* ---------- Gefährliche Kurven aus der Routenform ---------- */
@@ -1763,5 +1812,5 @@ $('allImport').addEventListener('change', async () => {
 });
 $('voiceBtn').addEventListener('click', () => setVoiceMode({ full: 'tone', tone: 'text', text: 'full' }[voiceMode]));
 $('voiceBtn').textContent = VMODES[voiceMode].icon;
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
