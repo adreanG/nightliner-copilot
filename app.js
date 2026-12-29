@@ -437,6 +437,16 @@ function renderRestrictions() {
     const mid = r.pts[Math.floor(r.pts.length / 2)];
     layers.restr.add(mid.lat, mid.lon, 'height', label, `<b>${r.h && r.h < busH() + 0.05 ? 'Durchfahrtshöhe ' + esc(label) : 'Gewichtsgrenze ' + esc(label)}</b>${r.name ? '<br>' + esc(r.name) : ''}<br>Dein Bus: ${busH().toFixed(2).replace('.', ',')} m / ${busW()} t`);
   }
+  // Alle anderen Durchfahrtshöhen (Brücken, Unterführungen) als kleines Schild, knappe in Orange
+  const shown = new Set(list);
+  const hs = (routeOnly() ? hazards().heights.map(x => ({ r: x.r, p: x.pt })) : restr.filter(r => r.h).map(r => ({ r, p: r.pts[Math.floor(r.pts.length / 2)] })))
+    .filter(x => !shown.has(x.r) && x.r.h >= busH() + 0.05);
+  const ref = me || { lat: map.getCenter().lat, lon: map.getCenter().lng };
+  hs.sort((a, b) => dist(ref, a.p) - dist(ref, b.p));
+  for (const { r, p } of hs.slice(0, 250)) {
+    const tight = r.h < busH() + 0.3, v = r.h.toFixed(r.h * 10 % 1 ? 2 : 1).replace('.', ',');
+    layers.restr.add(p.lat, p.lon, 'hsign' + (tight ? ' tight' : ''), v, `<b>Durchfahrtshöhe ${esc(v)} m</b>${r.name ? '<br>' + esc(r.name) : ''}<br>Dein Bus: ${busH().toFixed(2).replace('.', ',')} m · Luft: ${Math.round((r.h - busH()) * 100)} cm`);
+  }
 }
 
 /* ---------- Nur auf der Route: Blitzer, Abschnittskontrollen, Engstellen ---------- */
@@ -474,10 +484,12 @@ function onRoute(n, p, maxD) {
 function hazards() {
   if (!nav) return null;
   if (hz && hz.nav === nav && hz.nc === cams.length && hz.nr === restr.length && hz.ns === sections.length && hz.h === busH() && hz.w === busW()) return hz;
-  const out = { nav, nc: cams.length, nr: restr.length, ns: sections.length, h: busH(), w: busW(), cams: [], secs: [], restr: [] };
+  const out = { nav, nc: cams.length, nr: restr.length, ns: sections.length, h: busH(), w: busW(), cams: [], secs: [], restr: [], heights: [] };
   for (const c of cams) { const o = onRoute(nav, c, 35); if (o) out.cams.push({ c, along: o.along }); }
   for (const s of sections) { const o = onRoute(nav, s.a, 40); if (o && angDiff(o.brg, s.dir) < 60) out.secs.push({ s, along: o.along }); }
-  for (const r of restrictive()) {
+  const bad = new Set(restrictive());
+  for (const r of restr) {
+    if (!bad.has(r) && !r.h) continue;             // nur Engstellen und Durchfahrtshöhen
     let first = null;
     for (let i = 0; i < r.pts.length - 1; i++) {
       const a = r.pts[i], b = r.pts[i + 1]; if (dist(a, b) < 2) continue;
@@ -487,7 +499,9 @@ function hazards() {
       if (ad > 35 && ad < 145) continue;           // kreuzt die Route nur: Querstraße
       if (!first || o.along < first.along) first = { along: o.along, pt: m };
     }
-    if (first) out.restr.push({ r, ...first });
+    if (!first) continue;
+    if (bad.has(r)) out.restr.push({ r, ...first });
+    if (r.h) out.heights.push({ r, ...first });
   }
   return (hz = out);
 }
@@ -544,6 +558,10 @@ function candidates() {
     const h = hazards(), ahead = x => x.along > nav.along - 15;
     if (set.sCam) for (const x of h.cams) if (ahead(x)) { const c = x.c; list.push({ id: c.id, lat: c.lat, lon: c.lon, rd: x.along - nav.along, kind: 'cam', text: 'Blitzer' + (c.maxspeed ? ' · ' + c.maxspeed : ''), speech: 'Achtung Blitzer' + (c.maxspeed ? ', Tempo ' + c.maxspeed : '') }); }
     if (set.sSec && !sec) for (const x of h.secs) if (ahead(x)) { const s = x.s; list.push({ id: s.id, lat: s.a.lat, lon: s.a.lon, rd: x.along - nav.along, kind: 'cam', text: secLabel(s) + ' · Ø', speech: 'Achtung Abschnittskontrolle' + (s.max ? ', Tempo ' + s.max : '') + ', Länge ' + spokenLen(s.len) + '.' }); }
+    if (set.sHeight) for (const x of h.heights) if (ahead(x) && x.r.h >= busH() + 0.05 && x.r.h < busH() + 0.3) {   // passt, aber knapp
+      const val = x.r.h.toFixed(2).replace('.', ',') + ' m';
+      list.push({ id: x.r.id + ':knapp', lat: x.pt.lat, lon: x.pt.lon, rd: x.along - nav.along, kind: 'height', far: true, text: 'Knapp: Durchfahrt ' + val, speech: 'Knappe Durchfahrtshöhe ' + val.replace(',', ' Komma ') + ', langsam fahren' });
+    }
     if (set.sHeight) for (const x of h.restr) if (ahead(x)) { const r = x.r, isH = r.h && r.h < busH() + 0.05, val = isH ? r.h.toFixed(2).replace('.', ',') + ' m' : r.w + ' t';
       list.push({ id: r.id, lat: x.pt.lat, lon: x.pt.lon, rd: x.along - nav.along, kind: 'height', far: true, text: (isH ? 'Durchfahrt nur ' : 'Gewicht max. ') + val, speech: isH ? 'Achtung, Durchfahrtshöhe ' + val.replace(',', ' Komma ') : 'Achtung, Gewichtsgrenze ' + val }); }
     for (const r of liveReports()) {
@@ -629,7 +647,7 @@ function showAlert(a) {
   const sk = $('skull');
   if (a.kind === 'cam' && set.sSkull) {
     const f = Math.max(0, Math.min(1, 1 - a.d / (a.range || 1000)));
-    sk.style.setProperty('--sz', Math.round(70 + f * 200) + 'px');
+    sk.style.setProperty('--sz', Math.round(46 + f * 100) + 'px');
     sk.classList.toggle('near', a.d <= 100); sk.hidden = false;
   } else sk.hidden = true;
 }
