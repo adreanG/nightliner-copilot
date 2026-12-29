@@ -724,7 +724,7 @@ function checkWarnings() {
     warned.set(best.id, Date.now());
     beep(best.kind === 'height' || best.kind === 'curve' ? 3 : 2);
     let msg = best.id.startsWith('sec') ? best.speech.replace('Achtung Abschnittskontrolle', 'Achtung, in ' + spokenDist(best.d) + ' Abschnittskontrolle') : best.speech + ' in ' + spokenDist(best.d);
-    if (best.kind === 'cam') msg = 'Achtung, dein Führerschein ist in Gefahr! ' + msg.replace(/^Achtung,? /, '');
+    if (best.kind === 'cam') msg = 'Achtung, dein Führerschein ist in Gefahr! ' + msg.replace(/^Achtung,? /, '').replace(/^in /, 'In ');
     if (best.after) msg += best.after;
     say(msg, true, best.kind);
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
@@ -819,23 +819,41 @@ fetch('sections.json').then(r => r.json()).then(d => {
 }).catch(() => {});
 const spokenLen = m => spokenDist(m).replace('Kilometern', 'Kilometer').replace('Metern', 'Meter');
 const secLabel = s => 'Abschnittskontrolle' + (s.max ? ' · ' + s.max : '');
+// erlaubter Schnitt für den Bus: Abschnitts-Tempo, höchstens Bus-Höchsttempo
+const secMax = s => Math.min(s.max || 999, vmax()) === 999 ? null : Math.min(s.max || 999, vmax());
+let secEndMk = null;
 function sectionUpdate() {
   if (!me) return;
   // Wegstrecke mitzählen (nur plausible Sprünge)
   if (odoLast) { const d = dist(odoLast, me); if (d < 500 && (me.acc || 0) < 60) odo += d; }
   odoLast = { lat: me.lat, lon: me.lon };
-  const box = $('secBox');
+  const box = $('secBox'), now = me.t || Date.now();
   if (sec) {
-    const rest = dist(me, sec.s.b), done = odo - sec.d0, secs = (Date.now() - sec.t0) / 1000;
-    const avg = secs > 5 ? Math.round(done / secs * 3.6) : Math.round((me.speed || 0) * 3.6);
+    const s = sec.s, mx = secMax(s), done = odo - sec.d0, el = (now - sec.t0) / 1000;
+    const rest = Math.max(0, Math.min(dist(me, s.b), s.len - done + 50));
+    const avg = el > 5 ? Math.round(done / el * 3.6) : Math.round((me.speed || 0) * 3.6);
     sec.minRest = Math.min(sec.minRest, rest);
-    const over = sec.s.max && avg > sec.s.max + 2;
-    box.hidden = false; box.classList.toggle('over', !!over);
-    box.innerHTML = `<b>Abschnittskontrolle</b><span>Ø <b>${avg}</b> km/h${sec.s.max ? ' · erlaubt ' + sec.s.max : ''}</span><span>noch ${esc(fmtDist(rest))}</span>`;
-    if (over && Date.now() - (sec.warned || 0) > 45000) { sec.warned = Date.now(); beep(2); say(`Durchschnitt ${avg}, erlaubt ${sec.s.max}`, false); }
-    if (rest < 80 || rest > sec.minRest + 400 || done > sec.s.len * 1.6 + 500) {
-      say(`Ende der Abschnittskontrolle. Durchschnitt ${avg}.`, false);
-      sec = null; box.hidden = true;
+    // Empfehlung: so schnell darfst du auf dem Rest höchstens fahren, damit der Schnitt passt
+    let tip = null;
+    if (mx && rest > 150) { const left = (done + rest) / (mx / 3.6) - el; tip = left > 0 ? Math.min(mx + 30, Math.floor(rest / left * 3.6)) : 0; }
+    const over = mx && avg > mx + 2;
+    box.hidden = false; box.classList.toggle('over', !!over); box.classList.toggle('ok', !over && el > 30);
+    box.innerHTML = `<b>Abschnittskontrolle${s.max ? ' · ' + s.max : ''}</b>` +
+      `<span>Dein Ø <b>${avg}</b> km/h${mx ? ' · erlaubt ' + mx : ''}</span>` +
+      `<span>noch ${esc(fmtDist(rest))} bis Ende</span>` +
+      (tip != null && tip < mx + 30 ? `<span class="sec-tip">${tip <= 0 ? 'Langsam fahren!' : tip < mx ? 'Ab jetzt max. ' + tip + ' km/h' : 'Bis ' + tip + ' km/h noch im Schnitt'}</span>` : '');
+    if (over && now - (sec.warned || 0) > 45000) {
+      sec.warned = now; beep(2);
+      say(`Achtung, dein Durchschnitt ist ${avg}, erlaubt sind ${mx}.` + (tip > 0 && tip < mx ? ` Fahr ab jetzt höchstens ${tip}.` : ' Bitte langsamer.'), false, 'cam');
+    }
+    if (!sec.saidEnd && rest < 600 && rest > 120 && s.len > 1500) { sec.saidEnd = true; say(`Ende der Abschnittskontrolle in ${spokenDist(Math.round(rest / 100) * 100)}. Dein Durchschnitt: ${avg}.`, false); }
+    if (rest < 80 || rest > sec.minRest + 400 || done > s.len * 1.6 + 500) {
+      const ok = !mx || avg <= mx + 2;
+      beep(1);
+      say(`Ende der Abschnittskontrolle. Dein Durchschnitt war ${avg}` + (mx ? `, erlaubt ${mx}. ` + (ok ? 'Alles gut!' : 'Das war zu schnell.') : '.'), false);
+      info(`Abschnittskontrolle beendet · Ø ${avg} km/h` + (mx ? (ok ? ' ✓' : ' – zu schnell') : ''));
+      setTimeout(() => { if ($('mapInfo').textContent.startsWith('Abschnittskontrolle beendet')) info(''); }, 15000);
+      sec = null; box.hidden = true; secEndMk?.remove(); secEndMk = null;
     }
     return;
   }
@@ -844,8 +862,12 @@ function sectionUpdate() {
   for (const s of sections) {
     if (Math.abs(s.a.lat - me.lat) > 0.002 || Math.abs(s.a.lon - me.lon) > 0.003) continue;
     if (dist(me, s.a) < 70 && angDiff(me.heading, s.dir) < 70) {
-      sec = { s, t0: Date.now(), d0: odo, minRest: Infinity };
-      say(`Beginn Abschnittskontrolle${s.max ? ', Tempo ' + s.max : ''}, Länge ${spokenLen(s.len)}.`, false);
+      sec = { s, t0: now, d0: odo, minRest: Infinity };
+      const mx = secMax(s);
+      beep(1);
+      say(`Anfang der Abschnittskontrolle` + (s.max ? `, Tempo ${s.max}` : '') + (mx && s.max && mx < s.max ? `, für den Bus ${mx}` : '') + `. Länge ${spokenLen(s.len)}. Ich rechne deinen Durchschnitt mit.`, false);
+      const el = document.createElement('div'); el.className = 'mk secend'; el.textContent = 'Ende Ø';
+      secEndMk = new maplibregl.Marker({ element: el }).setLngLat([s.b.lon, s.b.lat]).addTo(map);
       break;
     }
   }
@@ -1018,7 +1040,7 @@ function stopNav() {
   setLines('route', []); map.easeTo({ pitch: set.s3d ? 50 : 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
 }
 $('navStop').addEventListener('click', stopNav);
-const spokenDist = m => m >= 1000 ? fmtDist(m).replace(' km', ' Kilometern').replace(',', ' Komma ') : fmtDist(m).replace(' m', ' Metern');
+const spokenDist = m => m >= 1000 ? fmtDist(m).replace(',0 km', ' km').replace(' km', ' Kilometern').replace(',', ' Komma ') : fmtDist(m).replace(' m', ' Metern');
 const lc = t => t ? t.charAt(0).toLowerCase() + t.slice(1) : '';
 const ARROWS = { 1: '↑', 2: '↑', 3: '↑', 4: '⚑', 5: '⚑', 6: '⚑', 7: '↑', 8: '↑', 9: '↗', 10: '↱', 11: '↱', 12: '↶', 13: '↶', 14: '↰', 15: '↰', 16: '↖', 17: '↑', 18: '↗', 19: '↖', 20: '↗', 21: '↖', 22: '↑', 23: '↗', 24: '↖', 25: '↑', 26: '↻', 27: '↻' };
 function navUpdate() {
@@ -1936,5 +1958,5 @@ for (const id of ['sideBar', 'mapBar', 'navBanner', 'tabs', 'top', 'altPanel']) 
 new MutationObserver(() => { if (!document.body.classList.contains('navigating')) { clearTimeout(uiTimer); if (document.body.classList.contains('ui-show')) { document.body.classList.remove('ui-show'); } setTimeout(() => map.resize(), 0); } })
   .observe(document.body, { attributes: true, attributeFilter: ['class'] });
 let uiHintShown = false;
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, showUi, hideUi, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }

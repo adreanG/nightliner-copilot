@@ -320,3 +320,7 @@ body.navigating:not(.ui-show) #mapInfo.minor{display:none}
   body.navigating #alert .d{font-size:1.4rem}
   body.navigating #speedBox{transform:scale(.85);transform-origin:left bottom}
 }
+
+#secBox .sec-tip{font-weight:800;margin-top:2px}
+#secBox.ok{background:#1fa65a;color:#fff}
+.mk.secend{background:#ffb020;color:#1a1200;font-weight:800;font-size:.8rem;padding:2px 7px;border-radius:8px;border:2px solid #1a1200;white-space:nowrap}
