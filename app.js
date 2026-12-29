@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sBldH: '1.5' };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sBldH: '1.5' };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 if (set.sFun === false && !load('settings', {}).sVoiceStyle) set.sVoiceStyle = 'plain';   // alte Einstellung übernehmen
 for (const id in SET_IDS) {
@@ -83,7 +83,7 @@ function group() {
     }
   };
 }
-const layers = { cam: group(), restr: group(), rep: group(), traf: group(), work: group() };
+const layers = { cam: group(), restr: group(), rep: group(), traf: group(), work: group(), park: group() };
 const meEl = document.createElement('div'); meEl.className = 'me bus';
 // Eigene Position: kleiner schwarzer Reisebus von oben, Front zeigt in Fahrtrichtung
 meEl.innerHTML = '<svg viewBox="0 0 24 56" width="30" height="70" aria-hidden="true"><rect x="2" y="2" width="20" height="52" rx="5" fill="#111" stroke="#fff" stroke-width="2"/><rect x="4.5" y="4.5" width="15" height="7" rx="2.5" fill="#7fb2e6"/><rect x="5" y="15" width="14" height="31" rx="2" fill="#262626" stroke="#4a4a4a" stroke-width=".8"/><rect x="8" y="19" width="8" height="5" rx="1" fill="#3a3a3a"/><rect x="8" y="35" width="8" height="5" rx="1" fill="#3a3a3a"/><rect x="0" y="7" width="3" height="4" rx="1" fill="#111" stroke="#fff" stroke-width="1"/><rect x="21" y="7" width="3" height="4" rx="1" fill="#111" stroke="#fff" stroke-width="1"/><rect x="5" y="50" width="4" height="2.4" rx="1" fill="#e3001b"/><rect x="15" y="50" width="4" height="2.4" rx="1" fill="#e3001b"/><rect x="5.5" y="2.8" width="3" height="1.6" rx=".8" fill="#ffe680"/><rect x="15.5" y="2.8" width="3" height="1.6" rx=".8" fill="#ffe680"/></svg>';
@@ -1125,6 +1125,7 @@ function navUpdate() {
   for (const v of nav.vias || []) if (!v.passed && dist(me, v) < 80) { v.passed = true; renderVias(); }
   const along = nav.along, rest = Math.max(0, nav.total - along);
   setRouteProgress(nav.total ? along / nav.total : 0);
+  parkUpdate();
   // nächstes Manöver
   const m = nav.mans.find(x => nav.cum[Math.min(x.begin_shape_index, nav.cum.length - 1)] > along + 3) || nav.mans[nav.mans.length - 1];
   const md = Math.max(0, nav.cum[Math.min(m.begin_shape_index, nav.cum.length - 1)] - along);
@@ -1248,7 +1249,7 @@ async function loadCountries(n) {
     n.curves = computeCurves(n);
     computePlan(n);
     if (nav === n) { navUpdate(); nbRestShow(); }
-    loadRoadworks(n); loadLanes(n); loadTurnChecks(n); loadHills(n);
+    loadRoadworks(n); loadLanes(n); loadTurnChecks(n); loadHills(n); loadParking(n);
   } catch {}
 }
 function edgeAtIdx(n, i) {
@@ -1465,6 +1466,97 @@ function workOnRoute(n, o, ref) {
     speech: 'Achtung, ' + name, after: (lenM ? ', Länge ' + spokenLen(lenM) : '') + (w ? ', Durchfahrtsbreite ' + w.replace(',', ' Komma ') + ' Meter' : '') + '.'
   };
 }
+/* ---------- Parkplätze / Rastanlagen auf der Strecke ---------- */
+const PARK_FEAT = [[/Restaurant|Raststätte/i, '🍴'], [/Tankstelle/i, '⛽'], [/Toilette|WC/i, 'WC'], [/Dusche/i, '🚿'], [/Kiosk|Shop/i, '🛒'], [/Hotel|Motel/i, '🛏']];
+function parkSideOk(n, p, a) {
+  // nur Anlagen auf deiner Fahrtseite (rechts; in GB/IE links)
+  if (a.d < 20) return true;
+  const i = Math.max(0, n.cum.findIndex(c => c >= a.along)), q = n.pts[i] || n.pts[0];
+  const rel = ((bearing(q, p) - a.brg) + 540) % 360 - 180;
+  const left = /^(GB|IE)$/.test(ccOf(n, i));
+  return left ? rel < 0 : rel > 0;
+}
+function parkFrom(n, lat, lon, name, lorry, car, feats, src, id) {
+  const p = { lat, lon }, a = onRoute(n, p, 350); if (!a || !parkSideOk(n, p, a)) return null;
+  const ic = [...new Set(feats.map(f => (PARK_FEAT.find(([re]) => re.test(f)) || [])[1]).filter(Boolean))];
+  return { id: 'park:' + id, lat, lon, along: a.along, name, lorry, car, ic, src };
+}
+async function loadParking(n) {
+  if (!set.sPark || n.parkTried) return; n.parkTried = true;
+  const out = [];
+  // Deutschland: Autobahn GmbH (Lkw-Stellplätze je Rastanlage)
+  await Promise.all((n.abRefs || []).slice(0, 12).map(async ref => {
+    try {
+      const j = await getJson(API + ref + '/services/parking_lorry');
+      for (const o of j.parking_lorry || []) {
+        const lat = parseFloat(o.coordinate?.lat), lon = parseFloat(o.coordinate?.long); if (isNaN(lat)) continue;
+        const d = (o.description || []).join('\n'), L = d.match(/LKW Stellplätze:\s*(\d+)/i), C = d.match(/PKW Stellplätze:\s*(\d+)/i);
+        const x = parkFrom(n, lat, lon, (o.subtitle || o.title || 'Parkplatz').trim(), L ? +L[1] : null, C ? +C[1] : null, (o.lorryParkingFeatureIcons || []).map(f => f.description || ''), 'ab', o.identifier || lat);
+        if (x) out.push(x);
+      }
+    } catch {}
+  }));
+  // Ausland: OpenStreetMap (Rastplätze an Autobahn/Schnellstraße)
+  try {
+    const pts = []; let last = -1e9;
+    for (const e of n.edges || []) {
+      if (e.cls !== 'motorway' && e.cls !== 'trunk') continue;
+      if (ccOf(n, e.a) === 'DE' && out.length) continue;
+      for (let i = e.a; i <= e.b && i < n.pts.length; i++) if (n.cum[i] - last >= 1500) { last = n.cum[i]; pts.push(n.pts[i]); }
+    }
+    if (pts.length) {
+      const chunks = []; for (let k = 0; k < pts.length; k += 250) chunks.push(pts.slice(k, k + 251));
+      for (const c of chunks.slice(0, 6)) {
+        const poly = c.map(p => p.lat.toFixed(5) + ',' + p.lon.toFixed(5)).join(',');
+        const { j } = await overpass(`[out:json][timeout:25];nwr["highway"~"^(rest_area|services)$"](around:900,${poly});out center tags;`);
+        for (const el of j.elements || []) {
+          const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon, t = el.tags || {}; if (lat == null) continue;
+          if (out.some(o => dist(o, { lat, lon }) < 400)) continue;
+          const f = []; if (t.highway === 'services' || t.amenity === 'restaurant') f.push('Restaurant'); if (t.fuel === 'yes' || t.highway === 'services') f.push('Tankstelle'); if (t.toilets === 'yes') f.push('Toilette'); if (t.shower === 'yes') f.push('Dusche');
+          const hgv = parseInt(t['capacity:hgv'] || t['capacity:bus'] || '') || null;
+          const x = parkFrom(n, lat, lon, t.name || (t.highway === 'services' ? 'Raststätte' : 'Rastplatz'), hgv, parseInt(t['capacity'] || '') || null, f, 'osm', 'o' + el.id);
+          if (x) out.push(x);
+        }
+      }
+    }
+  } catch {}
+  out.sort((a, b) => a.along - b.along);
+  n.parks = out.filter((p, k) => !out.slice(0, k).some(o => Math.abs(o.along - p.along) < 300));
+  if (nav === n) renderParks();
+}
+function parkLine(p) { return (p.lorry != null ? p.lorry + ' Lkw/Bus-Plätze' : 'Plätze unbekannt') + (p.ic.length ? ' · ' + p.ic.join(' ') : ''); }
+function renderParks() {
+  layers.park.clear();
+  if (!nav || !nav.parks) return;
+  for (const p of nav.parks) layers.park.add(p.lat, p.lon, 'park', 'P', `<b>${esc(p.name)}</b><br>${esc(parkLine(p))}${p.car != null ? '<br>' + p.car + ' Pkw-Plätze' : ''}<br><small>Freie Plätze live nicht verfügbar</small>`);
+}
+let parkToastT = null;
+function parkUpdate() {
+  const chip = $('parkChip');
+  if (!nav || !nav.parks || !set.sPark) { chip.hidden = true; return; }
+  const ahead = nav.parks.filter(p => p.along > nav.along + 50);
+  if (!ahead.length) { chip.hidden = true; return; }
+  const nx = ahead[0], d = nx.along - nav.along, mins = nav.remSec && nav.total > nav.along ? Math.round(nav.remSec * d / (nav.total - nav.along) / 60) : null;
+  chip.hidden = false;
+  chip.innerHTML = `<b>🅿 ${esc(fmtDist(d))}</b><span>${esc(nx.name)}${mins != null ? ' · ca. ' + mins + ' min' : ''}</span><span>${esc(parkLine(nx))}</span>`;
+  // kurz einblenden + ansagen ca. 2 km vorher (auf der Autobahn), in der Stadt 800 m
+  const at = (me?.speed || 0) > 16 ? 2000 : 800;
+  if (d <= at && d > 300 && !nav.said.has(nx.id)) {
+    nav.said.add(nx.id);
+    chip.classList.add('flash'); document.body.classList.add('park-flash');
+    clearTimeout(parkToastT); parkToastT = setTimeout(() => { chip.classList.remove('flash'); document.body.classList.remove('park-flash'); }, 12000);
+    const after = ahead[1] ? ` Danach kommt der nächste in ${spokenDist(Math.round((ahead[1].along - nav.along) / 1000) * 1000 || 1000)}.` : '';
+    say(`In ${spokenDist(Math.round(d / 100) * 100)} Parkplatz ${nx.name}` + (nx.lorry != null ? `, ${nx.lorry} Lkw- und Busplätze` : '') + (nx.ic.includes('🍴') ? ', mit Restaurant' : '') + '.' + after, false);
+  }
+}
+$('parkChip').addEventListener('click', () => {
+  if (!nav?.parks) return;
+  const list = nav.parks.filter(p => p.along > nav.along + 50).slice(0, 6);
+  const box = $('parkList');
+  box.innerHTML = '<b>Nächste Parkplätze</b>' + list.map(p => `<div><b>${esc(fmtDist(p.along - nav.along))}</b> · ${esc(p.name)}<br><small>${esc(parkLine(p))}</small></div>`).join('') + '<small>Freie Plätze werden von den Autobahn-Daten nicht live gemeldet.</small>';
+  box.hidden = !box.hidden;
+  if (!box.hidden) showUi(15000);
+});
 function renderWorks() {
   layers.work.clear();
   if (!nav || !nav.works) return;
@@ -2073,5 +2165,5 @@ for (const id of ['sideBar', 'mapBar', 'navBanner', 'tabs', 'top', 'altPanel']) 
 new MutationObserver(() => { if (!document.body.classList.contains('navigating')) { clearTimeout(uiTimer); if (document.body.classList.contains('ui-show')) { document.body.classList.remove('ui-show'); } setTimeout(() => map.resize(), 0); } })
   .observe(document.body, { attributes: true, attributeFilter: ['class'] });
 let uiHintShown = false;
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, loadHills, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, loadHills, loadParking, parkUpdate, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }

@@ -334,3 +334,17 @@ body.navigating:not(.ui-show) #mapInfo.minor{display:none}
 .vp-h{margin:14px 0 4px;font-size:1.05rem}
 .hint{font-size:.85rem;opacity:.8;margin:4px 0}
 #alert.hill{background:#7a4a1c;color:#fff}
+
+/* Parkplätze */
+.mk.park{background:#1a5fd0;color:#fff;border-radius:6px;font-weight:900}
+#parkChip{position:absolute;z-index:6;left:10px;bottom:calc(3.5rem + 26px + 5.2rem);max-width:62vw;display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:0;background:rgba(26,95,208,.92);color:#fff;border:0;border-radius:14px;padding:6px 10px;font-size:.85rem;line-height:1.25;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+#parkChip b{font-size:1.05rem}
+#parkChip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+#parkChip[hidden]{display:none}
+body:not(.navigating) #parkChip{display:none}
+body.navigating:not(.ui-show):not(.park-flash) #parkChip{display:none}
+#parkChip.flash{animation:uiIn .25s ease-out;font-size:1rem;max-width:80vw}
+#parkChip.flash b{font-size:1.3rem}
+#parkList{position:absolute;z-index:8;left:10px;right:10px;bottom:calc(3.5rem + 26px + 8.5rem);background:rgba(20,26,36,.97);color:#fff;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;max-height:45vh;overflow:auto;font-size:.95rem}
+#parkList[hidden]{display:none}
+@media (orientation:landscape) and (max-height:600px){ body.navigating #parkChip{right:auto;left:calc(var(--lw) + 20px);bottom:auto;top:70px} body.navigating #parkList{left:calc(var(--lw) + 20px);bottom:10px} }
