@@ -1942,10 +1942,11 @@ function autoDrive(now) {
   const v = (me.speed || 0) * 3.6, last = dlog[dlog.length - 1], cur = last?.s;
   if (v > 10) {
     stopStart = null; mvStart ??= me.t;
-    if (cur !== 'drive' && cur !== 'rest' && now - mvStart >= 10000) setAuto('drive', mvStart, last);
+    if (cur !== 'drive' && now - mvStart >= 8000) setAuto('drive', mvStart, last);       // losgefahren → Fahren (auch aus Andere Arbeit/Pause)
   } else if (v < 4) {
     mvStart = null; stopStart ??= me.t;
-    if (cur === 'drive' && now - stopStart >= 2 * MIN) setAuto('work', stopStart, last);
+    // steht → sofort Pause (wie der Fahrtenschreiber). Hast du selbst „Andere Arbeit“ gedrückt, bleibt das.
+    if (cur === 'drive' && now - stopStart >= 10000) setAuto('break', stopStart, last);
   }
 }
 function setAuto(s, t, last) {
