@@ -311,7 +311,9 @@ function onPos(p) {
   if (!lastOsmFetch || dist(lastOsmFetch, me) > 12000) fetchOsm(me);
   checkWarnings();
 }
-function info(t) { $('mapInfo').textContent = t; }
+// Nebensächliche Hinweise blendet die ruhige Navi-Ansicht aus (erscheinen nach Tippen)
+const MINOR_INFO = /Engstellen|feste Blitzer im Umkreis|Lade Blitzer|Blitzer-Server|Lenkzeit automatisch|^Ansage:|gespeichert\.$/;
+function info(t) { const el = $('mapInfo'); el.textContent = t; el.classList.toggle('minor', MINOR_INFO.test(t)); }
 
 /* ---------- OSM: Blitzer + Durchfahrtshöhen/-gewichte ---------- */
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
@@ -892,6 +894,8 @@ async function startNav(dest, vias = [], keepView = false) {
     nav = buildNav(trip, dest);
     nav.how = plan.how; nav.vias = vias; renderVias(); clearAlts();
     document.body.classList.add('navigating'); $('navBanner').hidden = false;
+    setTimeout(() => map.resize(), 0);
+    if (!uiHintShown) { uiHintShown = true; setTimeout(() => { if (!$('mapInfo').textContent) { info('Tipp: Auf die Karte tippen zeigt die Knöpfe.'); setTimeout(() => { if ($('mapInfo').textContent.startsWith('Tipp: Auf die Karte')) info(''); }, 6000); } }, 10000); }
     setLines('route', [nav.pts.map(p => [p.lon, p.lat])]);
     const lats = nav.pts.map(p => p.lat), lons = nav.pts.map(p => p.lon);
     follow = false;
@@ -1812,5 +1816,30 @@ $('allImport').addEventListener('change', async () => {
 });
 $('voiceBtn').addEventListener('click', () => setVoiceMode({ full: 'tone', tone: 'text', text: 'full' }[voiceMode]));
 $('voiceBtn').textContent = VMODES[voiceMode].icon;
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+
+/* ---------- Ruhige Ansicht beim Navigieren: Nebensachen erst nach Tippen auf die Karte ---------- */
+let uiTimer = null;
+function showUi(ms = 8000) {
+  if (!document.body.classList.contains('navigating')) return;
+  const was = document.body.classList.contains('ui-show');
+  document.body.classList.add('ui-show');
+  if (!was) setTimeout(() => map.resize(), 0);
+  clearTimeout(uiTimer);
+  uiTimer = setTimeout(hideUi, ms);
+}
+function hideUi() {
+  if (!$('altPanel').hidden || document.querySelector('dialog[open]')) { uiTimer = setTimeout(hideUi, 4000); return; }   // Auswahl offen: noch nicht ausblenden
+  if (document.body.classList.contains('ui-show')) { document.body.classList.remove('ui-show'); setTimeout(() => map.resize(), 0); }
+}
+map.on('click', e => {
+  if (!document.body.classList.contains('navigating')) return;
+  const tg = e.originalEvent?.target; if (tg?.closest?.('.maplibregl-marker') && !tg.closest('.me')) return;     // Tipp auf Blitzer/Schild: nur dessen Info
+  if (document.body.classList.contains('ui-show')) hideUi(); else showUi();
+});
+// Wer die Knöpfe benutzt, bekommt mehr Zeit
+for (const id of ['sideBar', 'mapBar', 'navBanner', 'tabs', 'top', 'altPanel']) $(id)?.addEventListener('pointerdown', () => { if (document.body.classList.contains('ui-show')) showUi(); });
+new MutationObserver(() => { if (!document.body.classList.contains('navigating')) { clearTimeout(uiTimer); if (document.body.classList.contains('ui-show')) { document.body.classList.remove('ui-show'); } setTimeout(() => map.resize(), 0); } })
+  .observe(document.body, { attributes: true, attributeFilter: ['class'] });
+let uiHintShown = false;
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, showUi, hideUi, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }

@@ -288,3 +288,12 @@ body.navigating #alert,body.navigating #mapInfo{bottom:calc(3.5rem + 26px + 4rem
 /* Durchfahrtshöhe: schmaler, fast durchsichtiger Balken */
 #alert.height{background:rgba(227,0,27,.28);color:#fff;padding:5px 12px;font-size:.95rem;border-radius:12px;box-shadow:none;border:1px solid rgba(255,255,255,.35);text-shadow:0 1px 3px rgba(0,0,0,.9);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
 #alert.height .d{font-size:1.1rem}
+
+/* Ruhige Ansicht: Nebensachen nur nach Tippen */
+body.navigating:not(.ui-show) #top,body.navigating:not(.ui-show) #tabs{display:none}
+body.navigating:not(.ui-show) #sideBar,body.navigating:not(.ui-show) #mapBar #reportBtn,body.navigating:not(.ui-show) .nb-sub{display:none}
+body.navigating.ui-show #sideBar,body.navigating.ui-show #mapBar #reportBtn,body.navigating.ui-show .nb-sub{animation:uiIn .2s ease-out}
+@keyframes uiIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+body.navigating:not(.ui-show) #mapBar{bottom:calc(8px + var(--safe-b, 0px))}
+body.navigating:not(.ui-show) #navBanner{top:calc(8px + var(--safe-t))}
+body.navigating:not(.ui-show) #mapInfo.minor{display:none}
