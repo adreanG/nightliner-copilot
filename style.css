@@ -228,3 +228,43 @@ body.nb-close .lane{font-size:2.4rem;max-width:4.6rem}
 .sg-tight{flex-basis:100%;background:#e3001b;color:#fff;border-radius:10px;padding:6px 10px;font-size:1.05rem}
 #alert>span:first-child{flex:1;min-width:0}
 #alert .d{flex:none}
+
+/* ---------- Klassischer Navi-Look ---------- */
+#navBanner{background:#1c2330;border:1px solid rgba(255,255,255,.08)}
+.nb-main{align-items:center}
+.nb-arrow{background:#20a44b;color:#fff;border-radius:14px;width:4.4rem;height:4.4rem;min-width:4.4rem;display:grid;place-items:center;font-size:2.8rem;box-shadow:inset 0 -4px 0 rgba(0,0,0,.2)}
+.nb-txt{flex:1;min-width:0}
+.nb-txt b{font-size:2rem;letter-spacing:-.01em}
+#nbText{font-weight:700}
+#nbThen{flex:none;background:#2d3646;color:#fff;border-radius:10px;padding:4px 10px;font-weight:800;font-size:1.1rem;white-space:nowrap}
+#nbThen[hidden]{display:none}
+.nb-sub{background:#141a24;justify-content:flex-end}
+body.navigating #nbRest{display:none}
+#nbSign .lanes,.nb-sub{background:#141a24}
+body.nb-far .nb-arrow{width:2.8rem;height:2.8rem;min-width:2.8rem;font-size:1.7rem;border-radius:10px}
+body.nb-far .nb-txt b{font-size:1.35rem}
+/* Untere Info-Leiste während der Navigation */
+#navInfo{display:none}
+body.navigating #startBtn{display:none}
+body.navigating #mapBar{left:8px;right:8px;bottom:8px;padding:6px;gap:6px;background:rgba(20,26,36,.96);border-radius:18px;box-shadow:0 6px 24px rgba(0,0,0,.5);align-items:stretch}
+body.navigating #mapBar button{box-shadow:none;min-height:3.4rem}
+body.navigating #navInfo{display:grid;grid-template-columns:repeat(3,1fr);flex:1;min-width:0;gap:4px}
+#navInfo div{display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;background:#232c3b;border-radius:12px;line-height:1.1;padding:4px 2px}
+#navInfo b{font-size:1.15rem;white-space:nowrap}
+#navInfo span{font-size:.68rem;opacity:.7;text-transform:uppercase;letter-spacing:.04em}
+body.navigating #mapBar #reportBtn{flex:0 0 auto;padding:6px 12px}
+body.navigating #speedBox{bottom:calc(3.4rem + 30px)}
+/* Ansage-Knopf */
+#voiceBtn{font-size:1.3rem!important;width:3rem;padding:4px!important}
+
+/* Eigener Bus statt Punkt */
+.me.bus{width:30px;height:70px;background:none;border:0;border-radius:0;box-shadow:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.55)) drop-shadow(0 0 2px rgba(255,255,255,.6))}
+.me.bus::before{display:none}
+.me.bus svg{display:block}
+/* Navi: Leiste unten luftiger, Knöpfe rechts unten statt unter dem Schild */
+body.navigating #centerBtn{display:none}
+#navInfo b{font-size:1.05rem}
+#navInfo span{font-size:.6rem}
+body.navigating #mapBar #reportBtn{font-size:.95rem;padding:6px 10px}
+body.navigating #sideBar{top:auto;bottom:calc(3.4rem + 30px)}
+body.navigating #speedBox{max-width:55%}

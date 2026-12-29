@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sFun: true, sBldH: '1.5' };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 for (const id in SET_IDS) {
   const el = $(id);
@@ -42,6 +42,7 @@ for (const id in SET_IDS) {
     if (id === 'sLimit' || id === 'sVmax') speedUpdate();
     if (id === 'sStyle') map.setStyle(STYLES[set.sStyle] || STYLES.light);
     if (id === 's3d') map.easeTo({ pitch: set.s3d ? 50 : 0 });
+    if (id === 'sBldH') ensureLayers();
   });
 }
 function applyFont() { document.documentElement.style.setProperty('--fs', (set.sFont || '19') + 'px'); try { map.resize(); } catch {} }
@@ -82,7 +83,9 @@ function group() {
   };
 }
 const layers = { cam: group(), restr: group(), rep: group(), traf: group(), work: group() };
-const meEl = document.createElement('div'); meEl.className = 'me';
+const meEl = document.createElement('div'); meEl.className = 'me bus';
+// Eigene Position: kleiner schwarzer Reisebus von oben, Front zeigt in Fahrtrichtung
+meEl.innerHTML = '<svg viewBox="0 0 24 56" width="30" height="70" aria-hidden="true"><rect x="2" y="2" width="20" height="52" rx="5" fill="#111" stroke="#fff" stroke-width="2"/><rect x="4.5" y="4.5" width="15" height="7" rx="2.5" fill="#7fb2e6"/><rect x="5" y="15" width="14" height="31" rx="2" fill="#262626" stroke="#4a4a4a" stroke-width=".8"/><rect x="8" y="19" width="8" height="5" rx="1" fill="#3a3a3a"/><rect x="8" y="35" width="8" height="5" rx="1" fill="#3a3a3a"/><rect x="0" y="7" width="3" height="4" rx="1" fill="#111" stroke="#fff" stroke-width="1"/><rect x="21" y="7" width="3" height="4" rx="1" fill="#111" stroke="#fff" stroke-width="1"/><rect x="5" y="50" width="4" height="2.4" rx="1" fill="#e3001b"/><rect x="15" y="50" width="4" height="2.4" rx="1" fill="#e3001b"/><rect x="5.5" y="2.8" width="3" height="1.6" rx=".8" fill="#ffe680"/><rect x="15.5" y="2.8" width="3" height="1.6" rx=".8" fill="#ffe680"/></svg>';
 const meMarker = new maplibregl.Marker({ element: meEl, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([startPos.lon, startPos.lat]);
 let meShown = false;
 // Linien (Engstellen, Route) als GeoJSON – nach jedem Kartenstil-Wechsel neu anlegen
@@ -99,9 +102,15 @@ function ensureLayers() {
       paint: { 'fill-extrusion-color': dark ? '#2c3655' : '#d8d2c6', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.85 } });
   }
   // besondere (hohe) Gebäude farbig hervorheben
+  const f = parseFloat(set.sBldH) || 1.5;           // Gebäude höher darstellen
   for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') {
     map.setPaintProperty(l.id, 'fill-extrusion-color', ['case', ['>=', ['coalesce', ['get', 'render_height'], 0], 40], dark ? '#e0a63a' : '#f0b44c', ['>=', ['coalesce', ['get', 'render_height'], 0], 20], dark ? '#4a5a8a' : '#c9d6ea', dark ? '#2c3655' : '#ddd6ca']);
+    map.setPaintProperty(l.id, 'fill-extrusion-height', ['*', f, ['coalesce', ['get', 'render_height'], 8]]);
+    map.setPaintProperty(l.id, 'fill-extrusion-base', ['*', f, ['coalesce', ['get', 'render_min_height'], 0]]);
+    map.setPaintProperty(l.id, 'fill-extrusion-vertical-gradient', true);
+    try { map.setLayerZoomRange(l.id, 13, 24); } catch {}
   }
+  applyLight();
   for (const id of ['restr', 'route', 'alts']) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: lineData[id] });
   if (!map.getLayer('alts')) map.addLayer({ id: 'alts', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#7d8597', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 12], 'line-opacity': .85 } });
   if (!map.getLayer('route-casing')) {
@@ -146,7 +155,7 @@ let lastOsmFetch = null, osmBusy = false;
 /* ---------- Ton, Sprache, Display an ---------- */
 let audio = null, wakeLock = null;
 function beep(n = 2) {
-  if (!set.sBeep || !audio) return;
+  if (!set.sBeep || !audio || voiceMode === 'text') return;
   for (let i = 0; i < n; i++) {
     const o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime + i * 0.28;
     o.frequency.value = i % 2 ? 1320 : 880; o.type = 'square';
@@ -154,10 +163,76 @@ function beep(n = 2) {
     o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0 + 0.25);
   }
 }
-function say(text, interrupt = true) {
-  if (!set.sVoice || !('speechSynthesis' in window)) return;
-  try { const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE'; u.rate = 1.05; if (interrupt) speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {}
+function say(text, interrupt = true, kind = null) { speakSegs([{ t: text, l: 'de-DE' }], interrupt, kind); }
+
+/* ---------- Ansage-Modus (ganze Sätze / nur Ton / nur Anzeige) und Stimmen-Mix ---------- */
+let voiceMode = load('voiceMode', 'full');
+const VMODES = { full: { icon: '🔊', label: 'Ansage: ganze Sätze mit Straßennamen' }, tone: { icon: '🔔', label: 'Ansage: nur Warnton' }, text: { icon: '💬', label: 'Ansage: stumm, nur Anzeige auf dem Display' } };
+const URGENT = new Set(['cam', 'height', 'curve', 'work', 'pol', 'traffic']);
+function daypart(h = new Date().getHours()) { return h >= 5 && h < 10 ? 'morning' : h >= 10 && h < 17 ? 'day' : h >= 17 && h < 22 ? 'evening' : 'night'; }
+// Tageszeit bestimmt Tempo, Tonhöhe, Englisch-Anteil und wie oft ein Spruch kommt
+const MOOD = { morning: { rate: 1.08, pitch: 1.15, en: .3, quip: .35 }, day: { rate: 1.05, pitch: 1.05, en: .4, quip: .3 }, evening: { rate: 1.1, pitch: 1.2, en: .5, quip: .45 }, night: { rate: .95, pitch: .9, en: .15, quip: .15 } };
+const START = {
+  morning: { de: ['Guten Morgen, Chef! Kaffee schon an Bord?', 'Moin! Die Band schläft noch, wir rollen schon.'], en: ['Good morning, captain! Let\u2019s roll.', 'Rise and shine, driver!'] },
+  day: { de: ['Auf geht\u2019s, die Bühne wartet.', 'Alles klar, ab auf die Piste.'], en: ['Alright, let\u2019s hit the road.', 'Here we go!'] },
+  evening: { de: ['Showtime naht, ab zur Halle!', 'Die Fans warten schon.'], en: ['Showtime is calling!', 'Let\u2019s rock and roll.'] },
+  night: { de: ['Nachtschicht. Ich bleib wach mit dir.', 'Schön ruhig, hinten wird geschlafen.'], en: ['Night shift. Easy does it.'] }
+};
+const QUIPS = {
+  man: { de: ['Läuft bei uns.', 'Schön sachte mit den neunzehn Metern.', 'Das schaukeln wir.'], en: ['Nice and easy.', 'You got this.', 'Smooth.'] },
+  cam: { de: ['Fuß vom Gas, Rockstar!', 'Lächeln ist heute nicht nötig.', 'Kein Foto heute, bitte.'], en: ['Easy, tiger!', 'No photos today, please.'] },
+  curve: { de: ['Schön rund fahren, hinten wird geschlafen.', 'Festhalten, Kurvenalarm.'], en: ['Hold on to your hats.', 'Steady now.'] },
+  work: { de: ['Gemütlich durch, da wird gearbeitet.', 'Langsam, die Jungs schuften.'], en: ['Slow and steady.'] },
+  height: { de: ['Kopf einziehen ist beim Bus leider keine Option.'], en: ['Mind the roof!'] },
+  arrive: { de: ['Angekommen! Zeit für den Load-in.', 'Ziel erreicht. Rock on!'], en: ['We made it! Rock on.', 'Welcome to the venue!'] }
+};
+const rotIdx = new Map();
+const rot = arr => { const i = rotIdx.get(arr) || 0; rotIdx.set(arr, i + 1); return arr[i % arr.length]; };
+function quipFor(kind) {
+  if (!set.sFun || !kind) return null;
+  const dp = daypart(), mood = MOOD[dp], src = kind === 'start' ? START[dp] : QUIPS[kind];
+  if (!src || (kind !== 'start' && kind !== 'arrive' && Math.random() > mood.quip)) return null;
+  const en = Math.random() < mood.en && src.en?.length;
+  return { t: rot(en ? src.en : src.de), l: en ? 'en-GB' : 'de-DE', quip: true };
 }
+const FUNNY = /Jester|Superstar|Good News|Bubbles|Boing|Wobble|Trinoids|Grandma|Grandpa|Rocko/i;
+const voicesFor = l => (window.speechSynthesis?.getVoices?.() || []).filter(v => v.lang.replace('_', '-').toLowerCase().startsWith(l.slice(0, 2).toLowerCase()));
+let voiceTurn = 0, lastTone = 0;
+function speakSegs(segs, interrupt = true, kind = null) {
+  if (voiceMode === 'text') return;
+  if (voiceMode === 'tone') { if (!URGENT.has(kind) && Date.now() - lastTone > 1500) { lastTone = Date.now(); beep(1); } return; }
+  if (!set.sVoice || !('speechSynthesis' in window)) return;
+  try {
+    if (interrupt) speechSynthesis.cancel();
+    const fun = set.sFun, mood = MOOD[daypart()], urgent = URGENT.has(kind), turn = voiceTurn++;
+    const q = quipFor(kind), all = q ? [...segs, q] : segs;
+    for (const sg of all) {
+      if (!/[\p{L}\d]/u.test(sg.t)) continue;
+      const u = new SpeechSynthesisUtterance(sg.t); u.lang = sg.l;
+      let v = null;
+      if (fun) {
+        const vs = voicesFor(sg.l), funny = vs.filter(x => FUNNY.test(x.name)), normal = vs.filter(x => !FUNNY.test(x.name));
+        if (sg.quip && funny.length && Math.random() < .4) v = funny[turn % funny.length];     // Sprüche ab und zu mit Spaßstimme
+        else if (normal.length) v = normal[turn % normal.length];                              // Ansagen: Stimmen im Wechsel
+        u.rate = Math.min(1.4, mood.rate + (urgent ? .05 : 0) + (sg.quip ? .03 : 0));
+        u.pitch = Math.max(.5, Math.min(2, mood.pitch + (urgent ? .15 : 0) + (sg.quip ? .1 : 0) + (Math.random() - .5) * .08));
+      } else { v = voicesFor(sg.l).find(x => x.lang.replace('_', '-') === sg.l) || voicesFor(sg.l)[0] || null; u.rate = 1.05; }
+      if (v) u.voice = v;
+      speechSynthesis.speak(u);
+    }
+  } catch {}
+}
+function setVoiceMode(m) {
+  voiceMode = m; save('voiceMode', m);
+  const b = $('voiceBtn'); if (b) { b.textContent = VMODES[m].icon; b.setAttribute('aria-label', VMODES[m].label); }
+  info(VMODES[m].label); setTimeout(() => { if (Object.values(VMODES).some(x => x.label === $('mapInfo').textContent)) info(''); }, 3000);
+}
+// Kartenlicht nach Tageszeit: morgens von Osten warm, mittags hell, abends orange, nachts bläulich
+function applyLight() {
+  const L = { morning: { position: [1.4, 90, 65], color: '#ffe6c7', intensity: .5 }, day: { position: [1.3, 200, 35], color: '#ffffff', intensity: .45 }, evening: { position: [1.4, 270, 70], color: '#ffd2ad', intensity: .45 }, night: { position: [1.2, 210, 45], color: '#a9bcff', intensity: .35 } }[daypart()];
+  try { map.setLight({ anchor: 'map', ...L }); } catch {}
+}
+setInterval(applyLight, 10 * MIN);
 async function keepAwake() {
   try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch {}
 }
@@ -537,7 +612,7 @@ function checkWarnings() {
     let msg = best.id.startsWith('sec') ? best.speech.replace('Achtung Abschnittskontrolle', 'Achtung, in ' + spokenDist(best.d) + ' Abschnittskontrolle') : best.speech + ' in ' + spokenDist(best.d);
     if (best.kind === 'cam') msg = 'Achtung, dein Führerschein ist in Gefahr! ' + msg.replace(/^Achtung,? /, '');
     if (best.after) msg += best.after;
-    say(msg);
+    say(msg, true, best.kind);
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
   }
   // Blitzer: bei 100 m nochmal ein deutliches Signal
@@ -809,7 +884,7 @@ async function startNav(dest, vias = [], keepView = false) {
     }
     navUpdate();
     const km = (nav.total / 1000).toFixed(nav.total > 10000 ? 0 : 1).replace('.', ',');
-    say(`Route berechnet. ${km} Kilometer, etwa ${fmtSpoken(nav.time)}.`, false);
+    say(`Route berechnet. ${km} Kilometer, etwa ${fmtSpoken(nav.time)}.`, false, 'start');
     info(plan.saved > 0 ? `Bus-Route: ${plan.saved} min schneller, weil Lkw-Verbote für Busse nicht gelten.`
       : keepView ? '' : 'Tipp: Lange auf die Karte drücken, um einen Wegpunkt zu setzen.');
     setTimeout(() => { if (/^(Bus-Route|Tipp)/.test($('mapInfo').textContent)) info(''); }, 9000);
@@ -856,6 +931,11 @@ function navUpdate() {
   $('nbArrow').textContent = ARROWS[m.type] || '↑';
   $('nbDist').textContent = fmtDist(md);
   $('nbText').textContent = (m.sign && SHORT[m.type]) || m.instruction || '';
+  // „Dann“: folgt das nächste Manöver kurz danach, schon jetzt anzeigen
+  const mi = nav.mans.indexOf(m), nx = nav.mans[mi + 1];
+  const gap = nx ? nav.cum[Math.min(nx.begin_shape_index, nav.cum.length - 1)] - nav.cum[Math.min(m.begin_shape_index, nav.cum.length - 1)] : Infinity;
+  $('nbThen').hidden = !(nx && gap < 350 && ![4, 5, 6].includes(nx.type));
+  if (nx) $('nbThen').textContent = 'dann ' + (ARROWS[nx.type] || '↑');
   // Erst 2 km vorher groß einblenden (mit Ausfahrt-Schild), sonst schmale Leiste
   document.body.classList.toggle('nb-far', md > 2000);
   document.body.classList.toggle('nb-close', md < 800);      // kurz vorher: Spuren groß
@@ -876,17 +956,20 @@ function navUpdate() {
   if (lh && md < Math.max(300, Math.min(1500, v * 60)) && md > near + 50 && !nav.said.has(key + 'l')) { nav.said.add(key + 'l'); say(lh.speech, false); }
   if (md <= near && !nav.said.has(key + 'n')) {
     nav.said.add(key + 'n');
-    sayNav(m.verbal_pre_transition_instruction || m.instruction, m);
+    sayNav(m.verbal_pre_transition_instruction || m.instruction, m, 'near');
     if (m.tight && !nav.said.has(key + 'f')) { say(m.tight.speech, false); beep(2); }
   }
   if ((m.type === 4 || m.type === 5 || m.type === 6) && rest < 40) {
-    say('Ziel erreicht.', false); stopNav(); info('Ziel erreicht.');
+    say('Ziel erreicht.', false, 'arrive'); stopNav(); info('Ziel erreicht.');
   }
 }
 // Unter dem Manöver abwechselnd Ankunftszeit und Restfahrzeit (alle 4 Sekunden)
 const fmtRemain = sec => { const m = Math.max(1, Math.round(sec / 60)), h = Math.floor(m / 60); return h ? h + ' h ' + String(m % 60).padStart(2, '0') + ' min' : m + ' min'; };
 function nbRestShow() {
   if (!nav || nav.rest == null) return;
+  $('niEta').textContent = fmtTime(Date.now() + nav.remSec * 1000);
+  $('niDist').textContent = fmtDist(nav.rest);
+  $('niTime').textContent = fmtRemain(nav.remSec);
   const showEta = Math.floor(Date.now() / 4000) % 2 === 0;
   $('nbRest').textContent = `Noch ${fmtDist(nav.rest)} · ` + (showEta ? `Ankunft ${fmtTime(Date.now() + nav.remSec * 1000)}` : `Restzeit ${fmtRemain(nav.remSec)}`);
 }
@@ -1128,16 +1211,7 @@ function navSegments(text, m) {
   }
   return segs.filter(x => /[\p{L}\d]/u.test(x.t));
 }
-function sayNav(text, m) {
-  if (!set.sVoice || !('speechSynthesis' in window)) return;
-  try {
-    for (const sgm of navSegments(text, m)) {
-      const u = new SpeechSynthesisUtterance(sgm.t); u.lang = sgm.l; u.rate = 1.05;
-      const v = voiceFor(sgm.l); if (v) u.voice = v;
-      speechSynthesis.speak(u);
-    }
-  } catch {}
-}
+function sayNav(text, m, kind = 'man') { speakSegs(navSegments(text, m), false, kind); }
 let rerouting = false;
 async function reroute() {
   if (rerouting || !nav) return; rerouting = true; nav.lastRoute = Date.now();
@@ -1669,5 +1743,7 @@ $('allImport').addEventListener('change', async () => {
     setTimeout(() => location.reload(), 800);
   } catch (e) { $('allState').textContent = 'Import nicht möglich: ' + e.message + '. Bitte die Datei „nightliner-daten-….json“ wählen.'; }
 });
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+$('voiceBtn').addEventListener('click', () => setVoiceMode({ full: 'tone', tone: 'text', text: 'full' }[voiceMode]));
+$('voiceBtn').textContent = VMODES[voiceMode].icon;
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }

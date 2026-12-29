@@ -26,7 +26,7 @@
   <section id="v-map" class="view active">
     <div id="map"></div>
     <div id="navBanner" hidden>
-      <div class="nb-main"><span id="nbArrow" class="nb-arrow">↑</span><div class="nb-txt"><b id="nbDist"></b><span id="nbText"></span></div></div>
+      <div class="nb-main"><span id="nbArrow" class="nb-arrow">↑</span><div class="nb-txt"><b id="nbDist"></b><span id="nbText"></span></div><span id="nbThen" hidden></span></div>
       <div id="nbSign" hidden></div>
       <div class="nb-sub"><span id="nbRest"></span><button id="viaClear" class="ghost" hidden></button><button id="navStop" class="ghost">Navi beenden</button></div>
     </div>
@@ -34,6 +34,7 @@
     <div id="skull" hidden aria-hidden="true"><svg viewBox="0 0 100 112"><path fill="#e3001b" stroke="#fff" stroke-width="3" d="M50 5C25 5 9 22 9 45c0 14 6 24 16 30v16c0 4 3 7 7 7h36c4 0 7-3 7-7V75c10-6 16-16 16-30C91 22 75 5 50 5z"/><ellipse cx="33" cy="47" rx="12" ry="13" fill="#1b0000"/><ellipse cx="67" cy="47" rx="12" ry="13" fill="#1b0000"/><path d="M50 60l-8 13h16z" fill="#1b0000"/><path d="M38 84v13M46 84v13M54 84v13M62 84v13" stroke="#1b0000" stroke-width="3.5" stroke-linecap="round"/></svg></div>
     <button id="destBtn" class="primary">Ziel</button>
     <div id="sideBar">
+      <button id="voiceBtn" title="Ansage umschalten: ganze Sätze / nur Ton / nur Anzeige">🔊</button>
       <button id="overBtn" class="navonly">Gesamtstrecke</button>
       <button id="altBtn" class="navonly">Alternativen</button>
       <button id="posBtn">Position</button>
@@ -48,6 +49,7 @@
     <div id="mapBar">
       <button id="startBtn" class="primary">Starten</button>
       <button id="centerBtn" title="Auf mich zentrieren">◎</button>
+      <div id="navInfo"><div><b id="niEta">–</b><span>Ankunft</span></div><div><b id="niDist">–</b><span>Strecke</span></div><div><b id="niTime">–</b><span>Restzeit</span></div></div>
       <button id="reportBtn" class="warn">Melden</button>
     </div>
     <div id="mapInfo"></div>
@@ -132,6 +134,9 @@
         </select>
       </label>
       <label class="sw"><input type="checkbox" id="s3d" checked> 3D-Ansicht mit Gebäuden</label>
+      <label>Gebäudehöhe in 3D
+        <select id="sBldH"><option value="1">normal</option><option value="1.5">1,5-fach (Standard)</option><option value="2">doppelt</option><option value="3">dreifach</option></select>
+      </label>
       <label class="sw"><input type="checkbox" id="sCam" checked> Warnung: feste Blitzer</label>
       <label class="sw"><input type="checkbox" id="sSkull" checked> Blitzer: rote Totenköpfe auf dem Display (werden beim Näherkommen größer)</label>
       <label class="sw"><input type="checkbox" id="sSec" checked> Warnung: Abschnittskontrollen (Durchschnittstempo)</label>
@@ -144,6 +149,7 @@
       <label class="sw"><input type="checkbox" id="sTraffic" checked> Warnung: Stau/Gefahr voraus (Autobahn)</label>
       <label class="sw"><input type="checkbox" id="sVoice" checked> Sprachansage</label>
       <label class="sw"><input type="checkbox" id="sLocalNames" checked> Im Ausland Straßennamen in der Landessprache aussprechen</label>
+      <label class="sw"><input type="checkbox" id="sFun" checked> Witzige Ansagen: wechselnde Stimmen, mehr Gefühl, Sprüche auf Deutsch und Englisch je nach Tageszeit</label>
       <label class="sw"><input type="checkbox" id="sBeep" checked> Warnton</label>
       <label>Bushöhe in Metern <input id="sBusH" type="number" step="0.05" min="2" max="5" value="4.00"></label>
       <label>Gewicht in Tonnen <input id="sBusW" type="number" step="0.5" min="3" max="40" value="19"></label>
@@ -170,7 +176,7 @@
       <button id="osmReload">Blitzer live abgleichen</button>
       <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
       <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen, Routen) · Karte: OpenFreeMap · Routing: Valhalla/FOSSGIS · Suche: Photon/Nominatim · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
-      <p class="muted small">Version 3.3</p>
+      <p class="muted small">Version 3.5</p>
     </div>
   </section>
 </main>
