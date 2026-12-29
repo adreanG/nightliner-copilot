@@ -94,7 +94,37 @@ const lineData = { restr: { type: 'FeatureCollection', features: [] }, route: { 
 function setLines(id, coordsList) {
   lineData[id] = { type: 'FeatureCollection', features: coordsList.map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } })) };
   map.getSource(id)?.setData(lineData[id]);
+  if (id === 'route') { routeFracSet = -1; setRouteProgress(0); }
   if (id === 'route') setTimeout(() => { hz = null; renderCams(); renderRestrictions(); if (nav) loadCountries(nav); else layers.work.clear(); }, 0);   // neue Route: Blitzer/Engstellen neu zuordnen
+}
+/* Route: gefahrene Strecke grau, Rest neonrot */
+let routeFrac = 0, routeFracSet = -1;
+function routeGrad(f, casing) {
+  const g = casing ? '#6b6f78' : '#a7acb5', r = casing ? '#5c0012' : '#ff1f4b';
+  f = Math.max(0, Math.min(1, f));
+  if (f <= 0.0001) return ['interpolate', ['linear'], ['line-progress'], 0, r, 1, r];
+  if (f >= 0.9999) return ['interpolate', ['linear'], ['line-progress'], 0, g, 1, g];
+  return ['step', ['line-progress'], g, f, r];
+}
+function setRouteProgress(f) {
+  routeFrac = f;
+  if (Math.abs(f - routeFracSet) < 0.0005 || !map.getLayer('route')) return;
+  routeFracSet = f;
+  try { map.setPaintProperty('route', 'line-gradient', routeGrad(f, false)); map.setPaintProperty('route-casing', 'line-gradient', routeGrad(f, true)); } catch {}
+}
+/* Straßen heller */
+function brightRoads() {
+  const dark = set.sStyle === 'dark';
+  for (const l of map.getStyle().layers) {
+    if (l.type !== 'line' || l['source-layer'] !== 'transportation' || /rail|transit|ferry|path|pier|aerialway|bridge_rail|tunnel_rail/.test(l.id)) continue;
+    const cas = /casing|outline/.test(l.id);
+    let c;
+    if (cas) c = dark ? '#3a4560' : '#cfc8ba';
+    else if (/motorway|trunk/.test(l.id)) c = dark ? '#e0b85a' : '#ffd987';
+    else if (/primary|secondary/.test(l.id)) c = dark ? '#9aa6c8' : '#fff6cc';
+    else c = dark ? '#7d89aa' : '#ffffff';
+    try { map.setPaintProperty(l.id, 'line-color', c); if (!cas) map.setPaintProperty(l.id, 'line-opacity', 1); } catch {}
+  }
 }
 function ensureLayers() {
   const dark = set.sStyle === 'dark';
@@ -112,11 +142,12 @@ function ensureLayers() {
     try { map.setLayerZoomRange(l.id, 13, 24); } catch {}
   }
   applyLight();
-  for (const id of ['restr', 'route', 'alts']) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: lineData[id] });
+  for (const id of ['restr', 'route', 'alts']) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: lineData[id], lineMetrics: id === 'route' });
+  brightRoads();
   if (!map.getLayer('alts')) map.addLayer({ id: 'alts', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#7d8597', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 12], 'line-opacity': .85 } });
   if (!map.getLayer('route-casing')) {
-    map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0a2f73', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 6, 16, 18] } });
-    map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#3d8bff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.5, 16, 12] } });
+    map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#5c0012', 'line-gradient': routeGrad(routeFrac, true), 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 6, 16, 18] } });
+    map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ff1f4b', 'line-gradient': routeGrad(routeFrac, false), 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.5, 16, 12] } });
     map.addLayer({ id: 'restr', type: 'line', source: 'restr', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#ff4757', 'line-width': 3, 'line-opacity': .35 } });
   }
 }
@@ -973,6 +1004,7 @@ function navUpdate() {
   } else { nav.off = 0; nav.idx = bi; nav.along = bAlong; }
   for (const v of nav.vias || []) if (!v.passed && dist(me, v) < 80) { v.passed = true; renderVias(); }
   const along = nav.along, rest = Math.max(0, nav.total - along);
+  setRouteProgress(nav.total ? along / nav.total : 0);
   // nächstes Manöver
   const m = nav.mans.find(x => nav.cum[Math.min(x.begin_shape_index, nav.cum.length - 1)] > along + 3) || nav.mans[nav.mans.length - 1];
   const md = Math.max(0, nav.cum[Math.min(m.begin_shape_index, nav.cum.length - 1)] - along);
