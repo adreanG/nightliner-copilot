@@ -116,7 +116,7 @@ function ensureLayers() {
   if (!map.getLayer('route-casing')) {
     map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#0a2f73', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 6, 16, 18] } });
     map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#3d8bff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.5, 16, 12] } });
-    map.addLayer({ id: 'restr', type: 'line', source: 'restr', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#ff4757', 'line-width': 7, 'line-opacity': .85 } });
+    map.addLayer({ id: 'restr', type: 'line', source: 'restr', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#ff4757', 'line-width': 3, 'line-opacity': .35 } });
   }
 }
 map.on('style.load', ensureLayers);
