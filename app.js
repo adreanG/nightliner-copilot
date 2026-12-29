@@ -249,7 +249,11 @@ function speakSegs(segs, interrupt = true, kind = null) {
       if (!/[\p{L}\d]/u.test(sg.t)) continue;
       const u = new SpeechSynthesisUtterance(sg.t); u.lang = sg.l;
       let v = null;
-      if (fun) {
+      const picked = pickedVoice(sg.l);
+      if (picked && !fun && !(ACCENT[style] && /^de/.test(sg.l))) {
+        // selbst gewählte Stimme: unverfälscht (Tonhöhe/Tempo verstellen klingt auf dem iPhone künstlich)
+        v = picked; u.lang = picked.lang.replace('_', '-'); u.rate = 1; u.pitch = 1;
+      } else if (fun) {
         const vs = voicesFor(sg.l), funny = vs.filter(x => FUNNY.test(x.name)), normal = vs.filter(x => !FUNNY.test(x.name));
         if (sg.quip && funny.length && Math.random() < .4) v = funny[turn % funny.length];     // Sprüche ab und zu mit Spaßstimme
         else if (normal.length) v = normal[turn % normal.length];                              // Ansagen: Stimmen im Wechsel
@@ -260,13 +264,14 @@ function speakSegs(segs, interrupt = true, kind = null) {
         const A = ACCENT[style];
         u.text = numWordsDe(sg.t); u.lang = A.lang;
         v = accentVoice(A);
-        u.rate = urgent ? 0.95 : 0.9; u.pitch = urgent ? 1.08 : 1.02;
+        u.rate = 0.95; u.pitch = 1;
+        const pa = pickedVoice(A.lang); if (pa) v = pa;
       } else if (style === 'soft' || ACCENT[style]) {
         // sanft: immer dieselbe angenehme Stimme, etwas langsamer, weich und freundlich
         v = softVoice(sg.l);
         const night = daypart() === 'night';
-        u.rate = night ? 0.88 : urgent ? 0.96 : 0.92;
-        u.pitch = night ? 1.04 : urgent ? 1.14 : 1.1;
+        u.rate = night ? 0.94 : 1;
+        u.pitch = 1;
         u.volume = night ? 0.85 : 0.95;
       } else { v = voicesFor(sg.l).find(x => x.lang.replace('_', '-') === sg.l) || voicesFor(sg.l)[0] || null; u.rate = 1.05; }
       if (v) u.voice = v;
@@ -309,6 +314,41 @@ function numWordsDe(t) {
           .replace(/(\d+),(\d+)/g, (_, a, b) => numDe(+a) + ' Komma ' + (b[0] === '0' ? [...b].map(d => numDe(+d)).join(' ') : numDe(+b)))
           .replace(/\d+/g, d => numDe(+d));
 }
+/* ---------- Stimmen-Auswahl je Sprache ---------- */
+const PICK_LANGS = [['de', 'Deutsch', 'Hallo! In dreihundert Metern rechts abbiegen. Danach der Straße zwei Kilometer folgen.'],
+  ['en', 'Englisch', 'Hello! In three hundred metres, turn right. Then keep straight for two kilometres.'],
+  ['tr', 'Türkisch', 'Merhaba! Üç yüz metre sonra sağa dönün. Ardından iki kilometre düz devam edin.']];
+set.voices = set.voices || {};
+const voiceQ = v => /Premium/i.test(v.name) ? 3 : /Erweitert|Enhanced|Neural|Natural/i.test(v.name) ? 2 : HARSH.test(v.name) || FUNNY.test(v.name) ? -1 : 0;
+function pickedVoice(l) {
+  const n = set.voices[l.slice(0, 2)]; if (!n) return null;
+  return (speechSynthesis.getVoices() || []).find(v => v.name + '|' + v.lang === n) || null;
+}
+function fillVoicePicker() {
+  const box = $('voicePick'); if (!box || !('speechSynthesis' in window)) return;
+  const all = speechSynthesis.getVoices() || [];
+  box.innerHTML = '';
+  for (const [l, label, sample] of PICK_LANGS) {
+    const vs = all.filter(v => v.lang.replace('_', '-').toLowerCase().startsWith(l)).sort((a, b) => voiceQ(b) - voiceQ(a) || a.name.localeCompare(b.name));
+    const row = document.createElement('div'); row.className = 'vp-row';
+    const nat = vs.filter(v => voiceQ(v) >= 2).length;
+    row.innerHTML = `<label>${label} <small>${vs.length ? vs.length + ' Stimmen' + (nat ? ', ' + nat + ' natürlich ⭐' : ', keine natürliche') : 'keine Stimme installiert'}</small></label>`;
+    const sel = document.createElement('select');
+    sel.innerHTML = `<option value="">Automatisch</option>` + vs.map(v => `<option value="${esc(v.name + '|' + v.lang)}">${voiceQ(v) >= 2 ? '⭐ ' : ''}${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+    sel.value = set.voices[l] || '';
+    sel.addEventListener('change', () => { set.voices[l] = sel.value; save('settings', set); play(); });
+    const btn = document.createElement('button'); btn.textContent = '▶ Anhören';
+    const play = () => {
+      const v = vs.find(x => x.name + '|' + x.lang === sel.value) || vs.sort((a, b) => voiceQ(b) - voiceQ(a))[0];
+      speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(sample);
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = l; u.rate = 1; u.pitch = 1; speechSynthesis.speak(u);
+    };
+    btn.addEventListener('click', play);
+    const line = document.createElement('div'); line.className = 'vp-line'; line.append(sel, btn); row.append(line);
+    box.append(row);
+  }
+}
+if ('speechSynthesis' in window) { speechSynthesis.addEventListener?.('voiceschanged', fillVoicePicker); setTimeout(fillVoicePicker, 500); setTimeout(fillVoicePicker, 3000); }
 function softVoice(l) {
   const vs = voicesFor(l); if (!vs.length) return null;
   if (softCache[l] && vs.includes(softCache[l])) return softCache[l];

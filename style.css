@@ -324,3 +324,12 @@ body.navigating:not(.ui-show) #mapInfo.minor{display:none}
 #secBox .sec-tip{font-weight:800;margin-top:2px}
 #secBox.ok{background:#1fa65a;color:#fff}
 .mk.secend{background:#ffb020;color:#1a1200;font-weight:800;font-size:.8rem;padding:2px 7px;border-radius:8px;border:2px solid #1a1200;white-space:nowrap}
+
+#voicePick{display:flex;flex-direction:column;gap:12px;margin:8px 0 14px}
+.vp-row label{display:block;font-weight:700}
+.vp-row small{font-weight:400;opacity:.75}
+.vp-line{display:flex;gap:8px}
+.vp-line select{flex:1;min-width:0}
+.vp-line button{flex:none}
+.vp-h{margin:14px 0 4px;font-size:1.05rem}
+.hint{font-size:.85rem;opacity:.8;margin:4px 0}
