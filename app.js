@@ -29,8 +29,9 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sFun: true, sBldH: '1.5' };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sVoiceStyle: 'soft', sBldH: '1.5' };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
+if (set.sFun === false && !load('settings', {}).sVoiceStyle) set.sVoiceStyle = 'plain';   // alte Einstellung übernehmen
 for (const id in SET_IDS) {
   const el = $(id);
   if (el.type === 'checkbox') el.checked = !!set[id]; else el.value = set[id];
@@ -133,12 +134,17 @@ function followMe(force) {
     if (me.speed > 2 && me.heading != null) o.bearing = me.heading;
     o.pitch = 60; o.zoom = me.speed > 22 ? 14.5 : me.speed > 13 ? 15.5 : 16.5;
     if (nav.md != null && nav.md < 400) o.zoom = Math.max(o.zoom, 17);   // Abbiegen naht: näher heranzoomen
-    o.padding = { top: Math.round(map.getContainer().clientHeight * 0.45), bottom: 0, left: 0, right: 0 };
+    const C = map.getContainer();
+    o.padding = landscape()   // quer: Schild links, Bus rechts davon im unteren Drittel
+      ? { top: Math.round(C.clientHeight * 0.35), bottom: 0, left: Math.round(($('navBanner').offsetWidth || 0) + 16), right: 0 }
+      : { top: Math.round(C.clientHeight * 0.45), bottom: 0, left: 0, right: 0 };
   } else if (!nav) { o.padding = { top: 0, bottom: 0, left: 0, right: 0 };
   }
   if (!nav && (force || map.getZoom() < 11)) o.zoom = 14.5;
   map.easeTo(o);
 }
+function landscape() { return innerWidth > innerHeight && innerHeight < 600; }
+addEventListener('resize', () => { if (nav && follow) setTimeout(() => followMe(true), 300); });
 function viewTest() {
   const b = map.getBounds(), dl = (b.getNorth() - b.getSouth()) * .2, dn = (b.getEast() - b.getWest()) * .2;
   return (lat, lon) => lat > b.getSouth() - dl && lat < b.getNorth() + dl && lon > b.getWest() - dn && lon < b.getEast() + dn;
@@ -157,9 +163,10 @@ let audio = null, wakeLock = null;
 function beep(n = 2) {
   if (!set.sBeep || !audio || voiceMode === 'text') return;
   for (let i = 0; i < n; i++) {
-    const o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime + i * 0.28;
-    o.frequency.value = i % 2 ? 1320 : 880; o.type = 'square';
-    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+    const soft = set.sVoiceStyle !== 'fun' && set.sVoiceStyle !== 'plain';   // sanft: weicher Glockenton statt Rechteck-Piepen
+    const o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime + i * (soft ? 0.32 : 0.28);
+    o.frequency.value = soft ? (i % 2 ? 988 : 784) : (i % 2 ? 1320 : 880); o.type = soft ? 'sine' : 'square';
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(soft ? 0.3 : 0.25, t0 + (soft ? 0.03 : 0.02)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + (soft ? 0.3 : 0.22));
     o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0 + 0.25);
   }
 }
@@ -189,9 +196,10 @@ const QUIPS = {
 const rotIdx = new Map();
 const rot = arr => { const i = rotIdx.get(arr) || 0; rotIdx.set(arr, i + 1); return arr[i % arr.length]; };
 function quipFor(kind) {
-  if (!set.sFun || !kind) return null;
+  if (set.sVoiceStyle === 'plain' || !kind) return null;
   const dp = daypart(), mood = MOOD[dp], src = kind === 'start' ? START[dp] : QUIPS[kind];
-  if (!src || (kind !== 'start' && kind !== 'arrive' && Math.random() > mood.quip)) return null;
+  const chance = set.sVoiceStyle === 'fun' ? mood.quip : mood.quip * 0.6;       // sanft: seltener
+  if (!src || (kind !== 'start' && kind !== 'arrive' && Math.random() > chance)) return null;
   const en = Math.random() < mood.en && src.en?.length;
   return { t: rot(en ? src.en : src.de), l: en ? 'en-GB' : 'de-DE', quip: true };
 }
@@ -204,7 +212,7 @@ function speakSegs(segs, interrupt = true, kind = null) {
   if (!set.sVoice || !('speechSynthesis' in window)) return;
   try {
     if (interrupt) speechSynthesis.cancel();
-    const fun = set.sFun, mood = MOOD[daypart()], urgent = URGENT.has(kind), turn = voiceTurn++;
+    const style = set.sVoiceStyle, fun = style === 'fun', mood = MOOD[daypart()], urgent = URGENT.has(kind), turn = voiceTurn++;
     const q = quipFor(kind), all = q ? [...segs, q] : segs;
     for (const sg of all) {
       if (!/[\p{L}\d]/u.test(sg.t)) continue;
@@ -216,12 +224,30 @@ function speakSegs(segs, interrupt = true, kind = null) {
         else if (normal.length) v = normal[turn % normal.length];                              // Ansagen: Stimmen im Wechsel
         u.rate = Math.min(1.4, mood.rate + (urgent ? .05 : 0) + (sg.quip ? .03 : 0));
         u.pitch = Math.max(.5, Math.min(2, mood.pitch + (urgent ? .15 : 0) + (sg.quip ? .1 : 0) + (Math.random() - .5) * .08));
+      } else if (style === 'soft') {
+        // sanft: immer dieselbe angenehme Stimme, etwas langsamer, weich und freundlich
+        v = softVoice(sg.l);
+        const night = daypart() === 'night';
+        u.rate = night ? 0.88 : urgent ? 0.96 : 0.92;
+        u.pitch = night ? 1.04 : urgent ? 1.14 : 1.1;
+        u.volume = night ? 0.85 : 0.95;
       } else { v = voicesFor(sg.l).find(x => x.lang.replace('_', '-') === sg.l) || voicesFor(sg.l)[0] || null; u.rate = 1.05; }
       if (v) u.voice = v;
       speechSynthesis.speak(u);
     }
   } catch {}
 }
+// Angenehmste installierte Stimme: Premium/Erweitert bevorzugt, warme Stimmen vor Spaß- und Roboterstimmen
+const SOFT_NAMES = /Anna|Helena|Petra|Marlene|Vicki|Katja|Sandy|Shelley|Serena|Kate|Stephanie|Martha|Samantha|Karen|Moira|Tessa|Ava|Zoe|Allison|Susan/i;
+const HARSH = /Grandpa|Grandma|Rocko|Eddy|Reed|Fred|Ralph|Albert|Zarvox|Trinoids|Bahh|Bells|Boing|Bubbles|Cellos|Wobble|Jester|Superstar|Good News|Bad News|Organ|Whisper/i;
+const softCache = {};
+function softVoice(l) {
+  const vs = voicesFor(l); if (!vs.length) return null;
+  if (softCache[l] && vs.includes(softCache[l])) return softCache[l];
+  const score = v => (/Premium|Erweitert|Enhanced|Neural/i.test(v.name) ? 4 : 0) + (SOFT_NAMES.test(v.name) ? 2 : 0) + (v.lang.replace('_', '-') === l ? 1 : 0) - (HARSH.test(v.name) ? 6 : 0);
+  return (softCache[l] = [...vs].sort((a, b) => score(b) - score(a))[0]);
+}
+$('voiceTest').addEventListener('click', () => { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {} beep(2); speakSegs([{ t: 'Hallo! So klinge ich jetzt. In 300 Metern rechts abbiegen.', l: 'de-DE' }], true, null); });
 function setVoiceMode(m) {
   voiceMode = m; save('voiceMode', m);
   const b = $('voiceBtn'); if (b) { b.textContent = VMODES[m].icon; b.setAttribute('aria-label', VMODES[m].label); }

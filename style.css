@@ -297,3 +297,26 @@ body.navigating.ui-show #sideBar,body.navigating.ui-show #mapBar #reportBtn,body
 body.navigating:not(.ui-show) #mapBar{bottom:calc(8px + var(--safe-b, 0px))}
 body.navigating:not(.ui-show) #navBanner{top:calc(8px + var(--safe-t))}
 body.navigating:not(.ui-show) #mapInfo.minor{display:none}
+
+/* ---------- Handy quer: Schild links, Karte rechts ---------- */
+@media (orientation:landscape) and (max-height:600px){
+  :root{--lw:min(44vw,400px)}
+  body.navigating #navBanner{left:calc(8px + env(safe-area-inset-left,0px));right:auto;width:var(--lw);top:8px;max-height:calc(100% - 4.6rem - 24px);overflow-y:auto}
+  body.navigating .nb-main{padding:8px 10px;gap:10px}
+  body.navigating .nb-arrow{width:3.4rem;height:3.4rem;min-width:3.4rem;font-size:2.1rem}
+  body.navigating .nb-txt b{font-size:1.55rem}
+  body.navigating .nb-txt span{font-size:.95rem}
+  body.navigating .lane{font-size:1.3rem}
+  body.navigating.nb-close .lane{font-size:1.8rem}
+  body.navigating #mapBar{left:calc(8px + env(safe-area-inset-left,0px));right:auto;width:var(--lw);bottom:8px}
+  body.navigating #speedBox{left:calc(var(--lw) + 20px + env(safe-area-inset-left,0px));bottom:10px;max-width:30vw}
+  body.navigating #alert{top:8px;bottom:auto;left:calc(var(--lw) + 20px + env(safe-area-inset-left,0px));right:calc(10px + env(safe-area-inset-right,0px))}
+  body.navigating #mapInfo{left:calc(var(--lw) + 20px);right:10px;bottom:auto;top:70px}
+  body.navigating #sideBar{right:calc(10px + env(safe-area-inset-right,0px));bottom:10px;top:auto}
+  body.navigating #skull{left:calc(var(--lw) + (100vw - var(--lw)) / 2);top:50%}
+  body.navigating #altPanel{left:calc(var(--lw) + 20px)}
+  header#top{padding-top:6px;padding-bottom:6px}
+  body.navigating #alert{font-size:1.05rem;padding:8px 14px;max-width:calc(100vw - var(--lw) - 40px)}
+  body.navigating #alert .d{font-size:1.4rem}
+  body.navigating #speedBox{transform:scale(.85);transform-origin:left bottom}
+}
