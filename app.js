@@ -255,7 +255,13 @@ function speakSegs(segs, interrupt = true, kind = null) {
         else if (normal.length) v = normal[turn % normal.length];                              // Ansagen: Stimmen im Wechsel
         u.rate = Math.min(1.4, mood.rate + (urgent ? .05 : 0) + (sg.quip ? .03 : 0));
         u.pitch = Math.max(.5, Math.min(2, mood.pitch + (urgent ? .15 : 0) + (sg.quip ? .1 : 0) + (Math.random() - .5) * .08));
-      } else if (style === 'soft') {
+      } else if (ACCENT[style] && /^de/.test(sg.l)) {
+        // Akzent: deutscher Text, gesprochen von einer britischen/französischen/... Stimme
+        const A = ACCENT[style];
+        u.text = numWordsDe(sg.t); u.lang = A.lang;
+        v = accentVoice(A);
+        u.rate = urgent ? 0.95 : 0.9; u.pitch = urgent ? 1.08 : 1.02;
+      } else if (style === 'soft' || ACCENT[style]) {
         // sanft: immer dieselbe angenehme Stimme, etwas langsamer, weich und freundlich
         v = softVoice(sg.l);
         const night = daypart() === 'night';
@@ -272,6 +278,37 @@ function speakSegs(segs, interrupt = true, kind = null) {
 const SOFT_NAMES = /Anna|Helena|Petra|Marlene|Vicki|Katja|Sandy|Shelley|Serena|Kate|Stephanie|Martha|Samantha|Karen|Moira|Tessa|Ava|Zoe|Allison|Susan/i;
 const HARSH = /Grandpa|Grandma|Rocko|Eddy|Reed|Fred|Ralph|Albert|Zarvox|Trinoids|Bahh|Bells|Boing|Bubbles|Cellos|Wobble|Jester|Superstar|Good News|Bad News|Organ|Whisper/i;
 const softCache = {};
+// Akzent-Stimmen: bevorzugt natürliche Premium-/Erweitert-Stimmen
+const ACCENT = {
+  brit: { lang: 'en-GB', names: /Serena|Kate|Daniel|Stephanie|Jamie|Oliver|Arthur|Martha|Malcolm/i },
+  us: { lang: 'en-US', names: /Ava|Zoe|Allison|Samantha|Evan|Nathan|Tom|Susan|Noelle/i },
+  fr: { lang: 'fr-FR', names: /Audrey|Aurélie|Amélie|Thomas|Marie/i },
+  it: { lang: 'it-IT', names: /Alice|Federica|Luca|Paola/i },
+  tr: { lang: 'tr-TR', names: /Yelda|Cem/i },
+};
+function accentVoice(A) {
+  const vs = voicesFor(A.lang); if (!vs.length) return null;
+  const score = v => (/Premium|Erweitert|Enhanced|Neural|Natural/i.test(v.name) ? 4 : 0) + (A.names.test(v.name) ? 2 : 0) + (v.lang.replace('_', '-') === A.lang ? 1 : 0) - (HARSH.test(v.name) ? 6 : 0);
+  return [...vs].sort((a, b) => score(b) - score(a))[0];
+}
+// Zahlen als deutsche Wörter (damit die fremde Stimme sie mit Akzent auf Deutsch sagt)
+function numDe(n) {
+  const E = ['null', 'ein', 'zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf', 'dreizehn', 'vierzehn', 'fünfzehn', 'sechzehn', 'siebzehn', 'achtzehn', 'neunzehn'];
+  const Z = ['', '', 'zwanzig', 'dreißig', 'vierzig', 'fünfzig', 'sechzig', 'siebzig', 'achtzig', 'neunzig'];
+  const u100 = x => x < 20 ? E[x] : (x % 10 ? E[x % 10] + 'und' : '') + Z[Math.floor(x / 10)];
+  const u1000 = x => (x >= 100 ? E[Math.floor(x / 100)] + 'hundert' : '') + (x % 100 ? u100(x % 100) : '');
+  if (n === 0) return 'null';
+  if (n >= 1e6) return String(n);
+  const t = Math.floor(n / 1000), r = n % 1000;
+  let w = (t ? (t === 1 ? 'ein' : u1000(t)) + 'tausend' : '') + (r ? u1000(r) : '');
+  return w.endsWith('ein') ? w + 's' : w;
+}
+function numWordsDe(t) {
+  return t.replace(/(\d)\s*km\/h/g, '$1 Kilometer pro Stunde').replace(/(\d)\s*km\b/g, '$1 Kilometer').replace(/(\d)\s*m\b/g, '$1 Meter').replace(/(\d)\s*min\b/g, '$1 Minuten')
+          .replace(/\b1 (Stunde|Minute)\b/g, 'eine $1')
+          .replace(/(\d+),(\d+)/g, (_, a, b) => numDe(+a) + ' Komma ' + (b[0] === '0' ? [...b].map(d => numDe(+d)).join(' ') : numDe(+b)))
+          .replace(/\d+/g, d => numDe(+d));
+}
 function softVoice(l) {
   const vs = voicesFor(l); if (!vs.length) return null;
   if (softCache[l] && vs.includes(softCache[l])) return softCache[l];
