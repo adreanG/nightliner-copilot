@@ -333,3 +333,4 @@ body.navigating:not(.ui-show) #mapInfo.minor{display:none}
 .vp-line button{flex:none}
 .vp-h{margin:14px 0 4px;font-size:1.05rem}
 .hint{font-size:.85rem;opacity:.8;margin:4px 0}
+#alert.hill{background:#7a4a1c;color:#fff}

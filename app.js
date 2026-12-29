@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sVoiceStyle: 'soft', sBldH: '1.5' };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sBldH: '1.5' };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 if (set.sFun === false && !load('settings', {}).sVoiceStyle) set.sVoiceStyle = 'plain';   // alte Einstellung übernehmen
 for (const id in SET_IDS) {
@@ -224,10 +224,26 @@ const QUIPS = {
   height: { de: ['Kopf einziehen ist beim Bus leider keine Option.'], en: ['Mind the roof!'] },
   arrive: { de: ['Angekommen! Zeit für den Load-in.', 'Ziel erreicht. Rock on!'], en: ['We made it! Rock on.', 'Welcome to the venue!'] }
 };
+// Kumpel-Ton: lockerer Einstieg vor der eigentlichen Warnung (rotierend)
+const BUDDY = {
+  cam: ['Achtung, dein Führerschein ist in Gefahr!', 'Fuß vom Gas, da vorne wird geblitzt!', 'Pass auf, gleich gibt’s ein Foto, wenn du nicht bremst!', 'Ey, langsam, da steht ein Blitzer!'],
+  pol: ['Pass auf, da vorne ist gleich die Polizei!', 'Achtung, die Jungs in Blau stehen da vorne. Schön brav fahren!', 'Gurt dran, Papiere griffbereit, da vorne ist Polizei!'],
+  traffic: ['Oh oh, da vorne wird’s zäh.', 'Mach dich auf was gefasst, da vorne staut’s.'],
+  height: ['Achtung, das wird zu niedrig für dich!', 'Stopp mal, da passt dein Dach nicht drunter!'],
+  knapp: ['Pass auf, das wird oben ganz schön knapp!', 'Kopf einziehen, die Brücke wird eng!'],
+  work: ['Pass auf, da vorne wird gebaut.', 'Achtung, Baustelle! Schön gemütlich.'],
+  curve: ['Festhalten, da kommt ’ne Kurve!', 'Pass auf, die Kurve hat’s in sich.', 'Schön langsam, hinten schlafen die Leute!'],
+  tight: ['Die nächste Kreuzung wird für dich ganz schön eng!', 'Achtung, da wird’s gleich richtig eng für neunzehn Meter!', 'Puh, da musst du gleich rangieren können!'],
+  sec: ['Pass auf, gleich wird dein Schnitt gemessen!', 'Achtung, jetzt zählt der Durchschnitt!'],
+  hillUp: ['Pass auf, da kommt ein Berg!', 'Achtung, gleich geht’s bergauf!', 'Jetzt wird’s steil, Kumpel!'],
+  hillDown: ['Achtung, gleich geht’s steil bergab!', 'Pass auf, jetzt kommt ein Gefälle!']
+};
+function buddy(kind) { return set.sBuddy && set.sVoiceStyle !== 'plain' && BUDDY[kind] ? rot(BUDDY[kind]) + ' ' : ''; }
 const rotIdx = new Map();
 const rot = arr => { const i = rotIdx.get(arr) || 0; rotIdx.set(arr, i + 1); return arr[i % arr.length]; };
 function quipFor(kind) {
   if (set.sVoiceStyle === 'plain' || !kind) return null;
+  if (set.sBuddy && BUDDY[kind]) return null;   // Kumpel-Spruch steht schon vorne
   const dp = daypart(), mood = MOOD[dp], src = kind === 'start' ? START[dp] : QUIPS[kind];
   const chance = set.sVoiceStyle === 'fun' ? mood.quip : mood.quip * 0.6;       // sanft: seltener
   if (!src || (kind !== 'start' && kind !== 'arrive' && Math.random() > chance)) return null;
@@ -710,6 +726,7 @@ function candidates() {
       const lr = c.dir > 0 ? 'Rechtskurve' : 'Linkskurve', adj = c.sharp ? 'Scharfe ' : 'Gefährliche ';
       list.push({ id: c.id, lat: c.lat, lon: c.lon, rd: c.start - nav.along, kind: 'curve', text: '⚠ ' + adj + lr, speech: 'Achtung, ' + adj.toLowerCase() + lr });
     }
+    if (set.sHills) for (const h of nav.hills || []) if (h.along > nav.along - 10) list.push({ ...h, rd: h.along - nav.along, kind: 'hill' });
     if (set.sTraffic) for (const t of traffic.items) if (t.kind === 'warning' && t.jam || t.kind === 'closure')
       list.push({ id: t.id, lat: t.lat, lon: t.lon, kind: 'traffic', far: true, text: t.kind === 'closure' ? 'Sperrung voraus' : 'Stau voraus', speech: t.kind === 'closure' ? 'Sperrung voraus' : 'Stau voraus' });
     return list;
@@ -743,7 +760,7 @@ function checkWarnings() {
   let best = null;
   for (const c of candidates()) {
     const d = c.rd ?? dist(me, c);
-    const range = c.kind === 'work' ? Math.max(1500, Math.min(3000, v * 80)) : c.kind === 'curve' ? Math.max(250, Math.min(600, v * 20)) : c.kind === 'traffic' ? Math.max(2000, v * 120) : c.kind === 'height' ? Math.max(500, Math.min(2500, v * 45)) : Math.max(300, Math.min(1500, v * 30));
+    const range = c.kind === 'hill' ? Math.max(400, Math.min(1200, v * 40)) : c.kind === 'work' ? Math.max(1500, Math.min(3000, v * 80)) : c.kind === 'curve' ? Math.max(250, Math.min(600, v * 20)) : c.kind === 'traffic' ? Math.max(2000, v * 120) : c.kind === 'height' ? Math.max(500, Math.min(2500, v * 45)) : Math.max(300, Math.min(1500, v * 30));
     if (d > range) continue;
     if (c.rd == null) {
       const ang = moving ? angDiff(me.heading, bearing(me, c)) : 0;
@@ -763,8 +780,12 @@ function checkWarnings() {
   if (!last || Date.now() - last > 10 * MIN) {
     warned.set(best.id, Date.now());
     beep(best.kind === 'height' || best.kind === 'curve' ? 3 : 2);
-    let msg = best.id.startsWith('sec') ? best.speech.replace('Achtung Abschnittskontrolle', 'Achtung, in ' + spokenDist(best.d) + ' Abschnittskontrolle') : best.speech + ' in ' + spokenDist(best.d);
-    if (best.kind === 'cam') msg = 'Achtung, dein Führerschein ist in Gefahr! ' + msg.replace(/^Achtung,? /, '').replace(/^in /, 'In ');
+    const isSec = best.id.startsWith('sec');
+    let msg = isSec ? best.speech.replace('Achtung Abschnittskontrolle', 'Achtung, in ' + spokenDist(best.d) + ' Abschnittskontrolle') : best.speech + ' in ' + spokenDist(best.d);
+    if (best.kind === 'hill') msg = best.speech.replace('{d}', spokenDist(best.d));
+    const bk = isSec ? 'sec' : best.kind === 'hill' ? (best.up ? 'hillUp' : 'hillDown') : best.id.endsWith(':knapp') ? 'knapp' : best.kind;
+    const intro = buddy(bk) || (best.kind === 'cam' ? 'Achtung, dein Führerschein ist in Gefahr! ' : '');
+    if (intro) { msg = msg.replace(/^Achtung,? /, ''); msg = intro + msg.charAt(0).toUpperCase() + msg.slice(1); }
     if (best.after) msg += best.after;
     say(msg, true, best.kind);
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
@@ -1145,7 +1166,7 @@ function navUpdate() {
   if (md < far && md > near + 150 && !nav.said.has(key + 'f') && m.type !== 4 && m.type !== 5 && m.type !== 6) {
     nav.said.add(key + 'f');
     sayNav('In ' + spokenDist(md) + ' ' + lc(m.verbal_transition_alert_instruction || m.instruction), m);
-    if (m.tight) { say(m.tight.speech, false); beep(2); }
+    if (m.tight) { say(buddy('tight') + m.tight.speech.replace(/^Achtung, /, ''), false); beep(2); }
   }
   // Einordnen: auf schneller Straße früh genug (bis 1,5 km), in der Stadt etwa 300 m vorher
   const lh = laneHint(m.lanes);
@@ -1153,7 +1174,7 @@ function navUpdate() {
   if (md <= near && !nav.said.has(key + 'n')) {
     nav.said.add(key + 'n');
     sayNav(m.verbal_pre_transition_instruction || m.instruction, m, 'near');
-    if (m.tight && !nav.said.has(key + 'f')) { say(m.tight.speech, false); beep(2); }
+    if (m.tight && !nav.said.has(key + 'f')) { say(buddy('tight') + m.tight.speech.replace(/^Achtung, /, ''), false); beep(2); }
   }
   if ((m.type === 4 || m.type === 5 || m.type === 6) && rest < 40) {
     say('Ziel erreicht.', false, 'arrive'); stopNav(); info('Ziel erreicht.');
@@ -1227,7 +1248,7 @@ async function loadCountries(n) {
     n.curves = computeCurves(n);
     computePlan(n);
     if (nav === n) { navUpdate(); nbRestShow(); }
-    loadRoadworks(n); loadLanes(n); loadTurnChecks(n);
+    loadRoadworks(n); loadLanes(n); loadTurnChecks(n); loadHills(n);
   } catch {}
 }
 function edgeAtIdx(n, i) {
@@ -1287,6 +1308,44 @@ function tightReason(t, angle) {
   if (['residential', 'unclassified'].includes(hw) && angle >= 100) return 'Spitzer Winkel in schmale Straße';
   if (angle >= 135 && !/_link$/.test(hw)) return 'Sehr spitzer Abbiegewinkel';
   return null;
+}
+/* ---------- Steigungen und Gefälle aus Höhendaten ---------- */
+async function loadHills(n) {
+  if (n.hillsTried) return; n.hillsTried = true;
+  try {
+    const step = Math.max(50, Math.ceil(n.total / 6000 / 10) * 10);
+    const j = await valhalla('height', { encoded_polyline: encode6(n.pts), range: true, resample_distance: step }, 30000);
+    const H = j.range_height || []; if (H.length < 5) return;
+    const scale = n.total / (H[H.length - 1][0] || n.total);     // Höhenprofil-Abstand → Routenmeter
+    const D = H.map(x => x[0] * scale), Z = H.map(x => x[1] == null ? NaN : x[1]);
+    const W = Math.max(1, Math.round(300 / step));                 // Steigung über ~300 m
+    const g = D.map((d, i) => { const k = Math.min(D.length - 1, i + W); return D[k] > d && isFinite(Z[k]) && isFinite(Z[i]) ? (Z[k] - Z[i]) / (D[k] - d) : 0; });
+    const out = [];
+    for (const up of [true, false]) {
+      const th = up ? 0.05 : -0.06;
+      let i = 0;
+      while (i < g.length) {
+        if (up ? g[i] >= th : g[i] <= th) {
+          let j = i; while (j + 1 < g.length && (up ? g[j + 1] >= th * 0.7 : g[j + 1] <= th * 0.7)) j++;
+          const a = D[i], b = Math.min(n.total, D[Math.min(D.length - 1, j + W)]), len = b - a;
+          const dz = Z[Math.min(D.length - 1, j + W)] - Z[i];
+          if (len >= 400 && Math.abs(dz) >= 30) out.push({ a, len, pct: Math.round(Math.abs(dz) / len * 100), dz: Math.round(Math.abs(dz)), up });
+          i = j + W;
+        } else i++;
+      }
+    }
+    out.sort((x, y) => x.a - y.a);
+    n.hills = out.filter((h, k) => !out.slice(0, k).some(o => o.up === h.up && h.a - (o.a + o.len) < 300)).map((h, k) => {
+      const i = Math.max(0, n.cum.findIndex(c => c >= h.a)), pt = n.pts[i] || n.pts[0];
+      const lenS = spokenLen(h.len), lenT = fmtDist(h.len);
+      return { id: 'hill' + k + ':' + Math.round(h.a), lat: pt.lat, lon: pt.lon, along: h.a, up: h.up,
+        text: (h.up ? '⛰ Steigung ' : '⛰ Gefälle ') + h.pct + ' % · ' + lenT,
+        speech: h.up
+          ? `In {d} geht’s ${h.pct >= 8 ? 'steil ' : ''}bergauf, ${h.pct} Prozent auf ${lenS}. Vorher ein bisschen mehr Gas geben oder einen Gang runterschalten.`
+          : `In {d} geht’s ${h.pct >= 8 ? 'steil ' : ''}bergab, ${h.pct} Prozent auf ${lenS}. Gang runter und Retarder rein, nicht nur auf die Bremse.` };
+    });
+    if (nav === n) checkWarnings();
+  } catch {}
 }
 async function loadTurnChecks(n) {
   try {
@@ -1868,12 +1927,28 @@ $('dLog').addEventListener('click', e => {
   dlog = dlog.filter(x => x.t !== t); saveDrive();
 });
 setInterval(() => { if ($('v-drive').classList.contains('active')) renderDrive(); }, 30e3);
+// Pausen-Vorschlag zur Essenszeit, wenn du schon länger fährst
+let mealSaid = '';
+const MEAL = [
+  'Hey, hast du nicht Bock auf ’ne Pause? Wär doch Zeit für was zu essen.',
+  'Mein Magen knurrt schon für dich. Wie wär’s mit ’ner Pause und was Warmem?',
+  'Kleiner Tipp vom Beifahrer: Essenszeit! Der nächste Rastplatz gehört dir.',
+  'Du fährst schon ’ne Weile. Kurz anhalten, was essen, Beine vertreten?'
+];
+setInterval(() => {
+  if (!set.sMeal) return;
+  const c = calcDrive(); if (c.cur?.s !== 'drive' || c.cont < 1.5 * H) return;
+  const d = new Date(), hm = d.getHours() + d.getMinutes() / 60;
+  const slot = hm >= 11.75 && hm < 13.5 ? 'mittag' : hm >= 18 && hm < 20 ? 'abend' : hm >= 0.5 && hm < 2 ? 'nacht' : '';
+  const key = slot && d.toDateString() + slot;
+  if (key && key !== mealSaid) { mealSaid = key; beep(1); say(rot(MEAL), false); }
+}, 60e3);
 // Warnung bei Lenkzeit: 15 und 0 Minuten vor Pausenpflicht
 let lastDriveWarn = '';
 setInterval(() => {
   const c = calcDrive(); if (c.cur?.s !== 'drive') return;
   const left = 4.5 * H - c.cont, key = left <= 0 ? '0' : left <= 15 * MIN ? '15' : '';
-  if (key && key !== lastDriveWarn) { lastDriveWarn = key; beep(2); say(key === '0' ? 'Lenkzeit erreicht. Pause einlegen.' : 'In 15 Minuten ist eine Pause fällig.'); }
+  if (key && key !== lastDriveWarn) { lastDriveWarn = key; beep(2); say(key === '0' ? 'Lenkzeit erreicht. Pause einlegen. Hast du nicht Bock, was essen zu gehen?' : 'In 15 Minuten ist eine Pause fällig. Halt schon mal Ausschau nach einem Rastplatz.'); }
   if (!key) lastDriveWarn = '';
 }, 60e3);
 
@@ -1998,5 +2073,5 @@ for (const id of ['sideBar', 'mapBar', 'navBanner', 'tabs', 'top', 'altPanel']) 
 new MutationObserver(() => { if (!document.body.classList.contains('navigating')) { clearTimeout(uiTimer); if (document.body.classList.contains('ui-show')) { document.body.classList.remove('ui-show'); } setTimeout(() => map.resize(), 0); } })
   .observe(document.body, { attributes: true, attributeFilter: ['class'] });
 let uiHintShown = false;
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, loadHills, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
