@@ -290,7 +290,7 @@ body.navigating #alert,body.navigating #mapInfo{bottom:calc(3.5rem + 26px + 4rem
 #alert.height .d{font-size:1.1rem}
 
 /* Ruhige Ansicht: Nebensachen nur nach Tippen */
-body.navigating:not(.ui-show) #top,body.navigating:not(.ui-show) #tabs{display:none}
+body.navigating:not(.ui-show):not(.off-map) #top,body.navigating:not(.ui-show):not(.off-map) #tabs{display:none}
 body.navigating:not(.ui-show) #sideBar,body.navigating:not(.ui-show) #mapBar #reportBtn,body.navigating:not(.ui-show) .nb-sub{display:none}
 body.navigating.ui-show #sideBar,body.navigating.ui-show #mapBar #reportBtn,body.navigating.ui-show .nb-sub{animation:uiIn .2s ease-out}
 @keyframes uiIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}

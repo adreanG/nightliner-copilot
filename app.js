@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sParkSay: false, sDuck: true, sVol: '0.8', sPulse: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sBldH: '1.5' };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sParkSay: false, sDuck: true, sAudioOut: 'music', sVol: '0.8', sPulse: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sBldH: '1.5' };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 if (set.sFun === false && !load('settings', {}).sVoiceStyle) set.sVoiceStyle = 'plain';   // alte Einstellung übernehmen
 for (const id in SET_IDS) {
@@ -55,7 +55,8 @@ const busL = () => parseFloat(String(set.sBusL).replace(',', '.')) || 19;
 function showView(v) {
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('active', s.id === 'v-' + v));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  if (v === 'map') setTimeout(() => map.resize(), 50);
+  document.body.classList.toggle('off-map', v !== 'map');
+  if (v === 'map') { setTimeout(() => map.resize(), 50); if (document.body.classList.contains('navigating')) showUi(); }
   if (v === 'drive') renderDrive();
   if (v === 'traffic') renderTraffic();
 }
@@ -206,15 +207,15 @@ function beep(n = 2) {
 /* Musik (Bluetooth/CarPlay) nur leiser drehen statt anhalten – Safari Audio-Session */
 let duckT = null;
 function duck(ms) {
-  const as = navigator.audioSession; if (!as) return;
+  // Ausgabe: 'music' = wie Musik (Bluetooth/Auto-Lautsprecher), 'duck' = Musik leiser drehen, 'auto' = iPhone entscheidet
+  const as = navigator.audioSession; if (!as || set.sAudioOut === 'auto') return;
   try {
-    if (set.sDuck) { if (as.type !== 'transient') as.type = 'transient'; }      // andere Audio-Apps kurz leiser
-    else if (as.type !== 'transient-solo') as.type = 'transient-solo';          // Musik während Ansage pausieren
+    const want = set.sAudioOut === 'duck' ? 'transient' : 'playback';
+    if (as.type !== want) as.type = want;
     clearTimeout(duckT);
-    duckT = setTimeout(() => { if (!speechSynthesis.speaking) try { as.type = 'ambient'; } catch {} else duck(800); }, ms);
+    duckT = setTimeout(() => { if (!speechSynthesis.speaking) try { as.type = 'auto'; } catch {} else duck(800); }, ms);
   } catch {}
 }
-try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch {}
 function say(text, interrupt = true, kind = null) { speakSegs([{ t: text, l: 'de-DE' }], interrupt, kind); }
 
 /* ---------- Ansage-Modus (ganze Sätze / nur Ton / nur Anzeige) und Stimmen-Mix ---------- */
