@@ -348,3 +348,11 @@ body.navigating:not(.ui-show):not(.park-flash) #parkChip{display:none}
 #parkList{position:absolute;z-index:8;left:10px;right:10px;bottom:calc(3.5rem + 26px + 8.5rem);background:rgba(20,26,36,.97);color:#fff;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;max-height:45vh;overflow:auto;font-size:.95rem}
 #parkList[hidden]{display:none}
 @media (orientation:landscape) and (max-height:600px){ body.navigating #parkChip{right:auto;left:calc(var(--lw) + 20px);bottom:auto;top:70px} body.navigating #parkList{left:calc(var(--lw) + 20px);bottom:10px} }
+
+/* Blitzer: pulsierendes Licht */
+#pulse{position:absolute;inset:0;z-index:5;pointer-events:none;box-shadow:inset 0 0 0 0 rgba(255,0,40,0);animation:pulsar var(--pd,1.4s) ease-in-out infinite}
+#pulse[hidden]{display:none}
+@keyframes pulsar{0%,100%{box-shadow:inset 0 0 18px 4px rgba(255,0,40,.25)}50%{box-shadow:inset 0 0 70px 26px rgba(255,0,40,.75)}}
+/* Parkplatz: kurz aufleuchten */
+#parkChip.flash{animation:parkGlow 1.2s ease-in-out 4}
+@keyframes parkGlow{0%,100%{box-shadow:0 4px 14px rgba(0,0,0,.4)}50%{box-shadow:0 0 0 4px rgba(120,180,255,.9),0 0 28px 8px rgba(60,140,255,.85)}}

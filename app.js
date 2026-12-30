@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sBldH: '1.5' };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sParkSay: false, sDuck: true, sVol: '0.8', sPulse: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sBldH: '1.5' };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 if (set.sFun === false && !load('settings', {}).sVoiceStyle) set.sVoiceStyle = 'plain';   // alte Einstellung übernehmen
 for (const id in SET_IDS) {
@@ -198,9 +198,23 @@ function beep(n = 2) {
     const o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime + i * (soft ? 0.32 : 0.28);
     o.frequency.value = soft ? (i % 2 ? 988 : 784) : (i % 2 ? 1320 : 880); o.type = soft ? 'sine' : 'square';
     g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(soft ? 0.3 : 0.25, t0 + (soft ? 0.03 : 0.02)); g.gain.exponentialRampToValueAtTime(0.0001, t0 + (soft ? 0.3 : 0.22));
-    o.connect(g).connect(audio.destination); o.start(t0); o.stop(t0 + 0.25);
+    const vg = audio.createGain(); vg.gain.value = parseFloat(set.sVol) || 0.8;
+    duck(1500);
+    o.connect(g).connect(vg).connect(audio.destination); o.start(t0); o.stop(t0 + 0.25);
   }
 }
+/* Musik (Bluetooth/CarPlay) nur leiser drehen statt anhalten – Safari Audio-Session */
+let duckT = null;
+function duck(ms) {
+  const as = navigator.audioSession; if (!as) return;
+  try {
+    if (set.sDuck) { if (as.type !== 'transient') as.type = 'transient'; }      // andere Audio-Apps kurz leiser
+    else if (as.type !== 'transient-solo') as.type = 'transient-solo';          // Musik während Ansage pausieren
+    clearTimeout(duckT);
+    duckT = setTimeout(() => { if (!speechSynthesis.speaking) try { as.type = 'ambient'; } catch {} else duck(800); }, ms);
+  } catch {}
+}
+try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch {}
 function say(text, interrupt = true, kind = null) { speakSegs([{ t: text, l: 'de-DE' }], interrupt, kind); }
 
 /* ---------- Ansage-Modus (ganze Sätze / nur Ton / nur Anzeige) und Stimmen-Mix ---------- */
@@ -291,6 +305,8 @@ function speakSegs(segs, interrupt = true, kind = null) {
         u.volume = night ? 0.85 : 0.95;
       } else { v = voicesFor(sg.l).find(x => x.lang.replace('_', '-') === sg.l) || voicesFor(sg.l)[0] || null; u.rate = 1.05; }
       if (v) u.voice = v;
+      u.volume = Math.min(u.volume ?? 1, parseFloat(set.sVol) || 0.8);
+      duck(2500); u.onend = () => duck(600);
       speechSynthesis.speak(u);
     }
   } catch {}
@@ -807,8 +823,14 @@ function showAlert(a) {
     sk.style.setProperty('--sz', Math.round(46 + f * 100) + 'px');
     sk.classList.toggle('near', a.d <= 100); sk.hidden = false;
   } else sk.hidden = true;
+  // pulsierendes Licht am Bildschirmrand: je näher, desto schneller
+  const pl = $('pulse');
+  if (a.kind === 'cam' && set.sPulse) {
+    const f = Math.max(0, Math.min(1, 1 - a.d / (a.range || 1000)));
+    pl.style.setProperty('--pd', (1.6 - f * 1.25).toFixed(2) + 's'); pl.hidden = false;
+  } else pl.hidden = true;
 }
-function hideAlert() { $('alert').hidden = true; $('skull').hidden = true; active = null; }
+function hideAlert() { $('alert').hidden = true; $('skull').hidden = true; $('pulse').hidden = true; active = null; }
 setInterval(() => renderReports(), 5 * MIN);
 
 
@@ -1544,9 +1566,9 @@ function parkUpdate() {
   if (d <= at && d > 300 && !nav.said.has(nx.id)) {
     nav.said.add(nx.id);
     chip.classList.add('flash'); document.body.classList.add('park-flash');
-    clearTimeout(parkToastT); parkToastT = setTimeout(() => { chip.classList.remove('flash'); document.body.classList.remove('park-flash'); }, 12000);
+    clearTimeout(parkToastT); parkToastT = setTimeout(() => { chip.classList.remove('flash'); document.body.classList.remove('park-flash'); }, 10000);
     const after = ahead[1] ? ` Danach kommt der nächste in ${spokenDist(Math.round((ahead[1].along - nav.along) / 1000) * 1000 || 1000)}.` : '';
-    say(`In ${spokenDist(Math.round(d / 100) * 100)} Parkplatz ${nx.name}` + (nx.lorry != null ? `, ${nx.lorry} Lkw- und Busplätze` : '') + (nx.ic.includes('🍴') ? ', mit Restaurant' : '') + '.' + after, false);
+    if (set.sParkSay) say(`In ${spokenDist(Math.round(d / 100) * 100)} Parkplatz ${nx.name}` + (nx.lorry != null ? `, ${nx.lorry} Lkw- und Busplätze` : '') + (nx.ic.includes('🍴') ? ', mit Restaurant' : '') + '.' + after, false);
   }
 }
 $('parkChip').addEventListener('click', () => {
