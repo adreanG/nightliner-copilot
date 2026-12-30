@@ -29,9 +29,11 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sParkSay: false, sDuck: true, sAudioOut: 'music', sVol: '0.8', sPulse: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sBldH: '1.5' };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sParkSay: false, sDuck: true, sAudioOut: 'duck', sNeural: true, sVol: '0.8', sPulse: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sBldH: '1.5' };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 if (set.sFun === false && !load('settings', {}).sVoiceStyle) set.sVoiceStyle = 'plain';   // alte Einstellung übernehmen
+if (!set.audioOutV2) { set.audioOutV2 = true; set.sAudioOut = 'duck'; }   // KI-Stimme läuft wie Musik: Musik nur leiser drehen
+set.neural = set.neural || {};
 for (const id in SET_IDS) {
   const el = $(id);
   if (el.type === 'checkbox') el.checked = !!set[id]; else el.value = set[id];
@@ -276,6 +278,7 @@ function speakSegs(segs, interrupt = true, kind = null) {
     if (interrupt) speechSynthesis.cancel();
     const style = set.sVoiceStyle, fun = style === 'fun', mood = MOOD[daypart()], urgent = URGENT.has(kind), turn = voiceTurn++;
     const q = quipFor(kind), all = q ? [...segs, q] : segs;
+    if (neuralOn()) { neuralSpeak(all, interrupt, style, urgent); return; }
     for (const sg of all) {
       if (!/[\p{L}\d]/u.test(sg.t)) continue;
       const u = new SpeechSynthesisUtterance(sg.t); u.lang = sg.l;
@@ -312,6 +315,108 @@ function speakSegs(segs, interrupt = true, kind = null) {
     }
   } catch {}
 }
+/* ---------- KI-Stimme auf dem Gerät: klingt natürlich und läuft wie Musik (Bluetooth/CarPlay) ---------- */
+let ttsMod = null, nGen = 0, nChain = Promise.resolve(), nSrc = null;
+const readyIds = new Set();
+const tts = async () => ttsMod ??= await import('./tts/tts.js');
+const neuralOn = () => set.sNeural && audio && audio.state !== 'closed' && [...readyIds].length > 0;
+function neuralFor(l2) { const id = set.neural[l2]; return id && readyIds.has(id) ? id : null; }
+function sysSpeak(sg) {
+  return new Promise(ok => {
+    try {
+      const u = new SpeechSynthesisUtterance(sg.t); u.lang = sg.l; const v = pickedVoice(sg.l) || softVoice(sg.l); if (v) u.voice = v;
+      u.volume = parseFloat(set.sVol) || 0.8; u.onend = u.onerror = () => ok(); speechSynthesis.speak(u);
+      setTimeout(ok, 1500 + sg.t.length * 120);
+    } catch { ok(); }
+  });
+}
+function playBuf(buf) {
+  return new Promise(ok => {
+    try {
+      audio.resume?.();
+      duck(buf.duration * 1000 + 900);
+      const src = audio.createBufferSource(), g = audio.createGain();
+      g.gain.value = parseFloat(set.sVol) || 0.8;
+      src.buffer = buf; src.connect(g).connect(audio.destination);
+      src.onended = () => { if (nSrc === src) nSrc = null; ok(); };
+      nSrc = src; src.start();
+      setTimeout(ok, buf.duration * 1000 + 3000);
+    } catch { ok(); }
+  });
+}
+function neuralSpeak(segs, interrupt, style, urgent) {
+  if (interrupt) { nGen++; try { nSrc?.stop(); } catch {} nSrc = null; try { speechSynthesis.cancel(); } catch {} nChain = Promise.resolve(); }
+  const gen = nGen, rate = daypart() === 'night' ? 0.94 : urgent ? 1.05 : 1;
+  const jobs = segs.filter(sg => /[\p{L}\d]/u.test(sg.t)).map(sg => {
+    let l = sg.l.slice(0, 2), t = sg.t;
+    // Akzent: deutscher Text mit britischer KI-Stimme gesprochen
+    if ((style === 'brit' || style === 'us') && l === 'de' && neuralFor('en')) { l = 'en'; t = numWordsDe(t); }
+    const id = neuralFor(l);
+    if (!id) return { sys: sg };
+    return { p: tts().then(T => T.synth(id, t, rate)).then(b => b.arrayBuffer()).then(ab => audio.decodeAudioData(ab)) };
+  });
+  nChain = nChain.then(async () => {
+    for (const j of jobs) {
+      if (gen !== nGen) return;
+      if (j.sys) { await sysSpeak(j.sys); continue; }
+      let buf = null; try { buf = await j.p; } catch {}
+      if (gen !== nGen) return;
+      if (buf) await playBuf(buf);
+    }
+  }).catch(() => {});
+}
+// Beim Start: geladene KI-Stimmen vorbereiten
+async function warmNeural() {
+  try {
+    const T = await tts();
+    for (const id of Object.values(set.neural)) if (id && !readyIds.has(id) && await T.isDownloaded(id)) { await T.prepare(id); readyIds.add(id); }
+  } catch {}
+  renderNeural();
+}
+const NLANG = [['de', 'Deutsch', 'Hallo! In dreihundert Metern rechts abbiegen. Pass auf, da vorne ist gleich die Polizei!'], ['en', 'Englisch', 'Hello! In three hundred metres, turn right. Watch out, the police are just ahead!'], ['tr', 'Türkisch', 'Merhaba! Üç yüz metre sonra sağa dönün. Dikkat, ileride polis var!']];
+async function renderNeural() {
+  const box = $('neuralPick'); if (!box) return;
+  let T; try { T = await tts(); } catch { box.textContent = 'KI-Stimme wird von diesem Gerät nicht unterstützt.'; return; }
+  box.innerHTML = '';
+  for (const [l, label, sample] of NLANG) {
+    const row = document.createElement('div'); row.className = 'vp-row';
+    const cur = set.neural[l] || '';
+    row.innerHTML = `<label>${label}</label>`;
+    const sel = document.createElement('select');
+    sel.innerHTML = '<option value="">Aus (iPhone-Stimme)</option>' + T.VOICES[l].map(v => `<option value="${v.id}">${esc(v.name)} · ${v.mb} MB</option>`).join('');
+    sel.value = cur;
+    const btn = document.createElement('button'), st = document.createElement('small'); st.className = 'nv-st';
+    const line = document.createElement('div'); line.className = 'vp-line'; line.append(sel, btn); row.append(line, st); box.append(row);
+    const upd = async () => {
+      const id = sel.value;
+      if (!id) { btn.hidden = true; st.textContent = ''; return; }
+      btn.hidden = false;
+      if (readyIds.has(id)) { btn.textContent = '▶ Anhören'; st.textContent = '✓ Geladen – Ansagen kommen jetzt mit dieser Stimme, auch über Bluetooth.'; }
+      else if (await T.isDownloaded(id)) { btn.textContent = '▶ Anhören'; st.textContent = 'Geladen.'; }
+      else { btn.textContent = '⬇ Laden'; st.textContent = 'Einmal laden, am besten im WLAN. Danach auch offline.'; }
+    };
+    sel.addEventListener('change', () => { set.neural[l] = sel.value; save('settings', set); upd(); });
+    btn.addEventListener('click', async () => {
+      const id = sel.value; if (!id) return;
+      try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+      if (!readyIds.has(id)) {
+        btn.disabled = true;
+        try {
+          await T.prepare(id, (got, tot) => { st.textContent = `Lade … ${Math.round(got / 1048576)} MB` + (tot ? ` von ${Math.round(tot / 1048576)} MB` : ''); });
+          readyIds.add(id); set.neural[l] = id; save('settings', set);
+        } catch (e) { st.textContent = 'Laden hat nicht geklappt: ' + (e.message || e) + '. Bitte Internet prüfen und nochmal tippen.'; btn.disabled = false; return; }
+        btn.disabled = false; await upd();
+      }
+      st.textContent = 'Spreche …';
+      neuralSpeak([{ t: sample, l: l === 'de' ? 'de-DE' : l === 'en' ? 'en-GB' : 'tr-TR' }], true, 'soft', false);
+      setTimeout(upd, 4000);
+    });
+    upd();
+  }
+}
+setTimeout(warmNeural, 1500);
+// Ton freischalten beim ersten Antippen (iPhone erlaubt Ton erst nach einer Berührung)
+for (const ev of ['pointerdown', 'touchend', 'click']) document.addEventListener(ev, () => { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state !== 'running') audio.resume(); } catch {} }, { passive: true });
 // Angenehmste installierte Stimme: Premium/Erweitert bevorzugt, warme Stimmen vor Spaß- und Roboterstimmen
 const SOFT_NAMES = /Anna|Helena|Petra|Marlene|Vicki|Katja|Sandy|Shelley|Serena|Kate|Stephanie|Martha|Samantha|Karen|Moira|Tessa|Ava|Zoe|Allison|Susan/i;
 const HARSH = /Grandpa|Grandma|Rocko|Eddy|Reed|Fred|Ralph|Albert|Zarvox|Trinoids|Bahh|Bells|Boing|Bubbles|Cellos|Wobble|Jester|Superstar|Good News|Bad News|Organ|Whisper/i;
@@ -2189,5 +2294,5 @@ for (const id of ['sideBar', 'mapBar', 'navBanner', 'tabs', 'top', 'altPanel']) 
 new MutationObserver(() => { if (!document.body.classList.contains('navigating')) { clearTimeout(uiTimer); if (document.body.classList.contains('ui-show')) { document.body.classList.remove('ui-show'); } setTimeout(() => map.resize(), 0); } })
   .observe(document.body, { attributes: true, attributeFilter: ['class'] });
 let uiHintShown = false;
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, loadHills, loadParking, parkUpdate, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, neuralSpeak, readyIds, warmNeural, loadHills, loadParking, parkUpdate, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }

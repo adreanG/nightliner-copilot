@@ -356,3 +356,5 @@ body.navigating:not(.ui-show):not(.park-flash) #parkChip{display:none}
 /* Parkplatz: kurz aufleuchten */
 #parkChip.flash{animation:parkGlow 1.2s ease-in-out 4}
 @keyframes parkGlow{0%,100%{box-shadow:0 4px 14px rgba(0,0,0,.4)}50%{box-shadow:0 0 0 4px rgba(120,180,255,.9),0 0 28px 8px rgba(60,140,255,.85)}}
+.nv-st{display:block;opacity:.85;margin-top:3px}
+#neuralPick{display:flex;flex-direction:column;gap:12px;margin:8px 0 14px}

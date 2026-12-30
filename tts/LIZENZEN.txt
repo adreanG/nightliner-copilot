@@ -1,0 +1,4 @@
+KI-Stimme (auf dem Gerät)
+- onnxruntime-web 1.18.0 – MIT License, Microsoft
+- piper.js / piper_phonemize (@diffusionstudio/vits-web, @diffusionstudio/piper-wasm) – MIT License; enthält espeak-ng (GPL-3.0)
+- Stimmen: Piper (rhasspy/piper-voices, Hugging Face) – Lizenz je Stimme laut deren Model Card

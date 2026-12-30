@@ -162,14 +162,18 @@
         <select id="sVol"><option value="0.5">Leise</option><option value="0.65">Etwas leiser</option><option value="0.8">Mittel (Standard)</option><option value="1">Laut</option></select>
       </label>
       <label>Ton-Ausgabe der Ansagen
-        <select id="sAudioOut"><option value="music">Wie Musik – über Bluetooth/Auto (Standard)</option><option value="duck">Musik nur leiser drehen</option><option value="auto">iPhone entscheidet</option></select>
+        <select id="sAudioOut"><option value="duck">Musik nur leiser drehen (Standard)</option><option value="music">Musik während der Ansage anhalten</option><option value="auto">iPhone entscheidet</option></select>
       </label>
       <input type="checkbox" id="sDuck" checked hidden>
       <label>Stimme
         <select id="sVoiceStyle"><option value="soft">Sanft und freundlich (Standard)</option><option value="fun">Witzig: wechselnde Stimmen, mehr Gefühl</option><option value="plain">Neutral, ohne Sprüche</option><option value="brit">Mit britischem Akzent 🇬🇧</option><option value="us">Mit amerikanischem Akzent 🇺🇸</option><option value="fr">Mit französischem Akzent 🇫🇷</option><option value="it">Mit italienischem Akzent 🇮🇹</option><option value="tr">Mit türkischem Akzent 🇹🇷</option></select>
       </label>
       <button id="voiceTest">Stimme anhören</button>
-      <h3 class="vp-h">Stimme je Sprache auswählen</h3>
+      <h3 class="vp-h">KI-Stimme – natürlich und über Bluetooth</h3>
+      <p class="hint">Klingt wie ein Mensch und kommt wie Musik aus dem Bluetooth-Lautsprecher oder Autoradio. Läuft direkt auf dem iPhone, auch offline. Pro Sprache einmal laden (WLAN empfohlen).</p>
+      <label class="sw"><input type="checkbox" id="sNeural" checked> KI-Stimme benutzen, wenn geladen</label>
+      <div id="neuralPick"></div>
+      <h3 class="vp-h">iPhone-Stimmen (falls keine KI-Stimme geladen)</h3>
       <p class="hint">⭐ = natürliche Stimme (Premium/Erweitert). Fehlt eine? iPhone-Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Sprache wählen → Stimme mit „Premium“ oder „Erweitert“ laden. Danach App neu öffnen.</p>
       <div id="voicePick"></div>
       <label class="sw"><input type="checkbox" id="sBeep" checked> Warnton</label>
@@ -198,7 +202,7 @@
       <button id="osmReload">Blitzer live abgleichen</button>
       <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
       <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen, Routen) · Karte: OpenFreeMap · Routing: Valhalla/FOSSGIS · Suche: Photon/Nominatim · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
-      <p class="muted small">Version 5.0</p>
+      <p class="muted small">Version 5.1</p>
     </div>
   </section>
 </main>
