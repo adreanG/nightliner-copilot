@@ -848,7 +848,6 @@ function candidates() {
       const lr = c.dir > 0 ? 'Rechtskurve' : 'Linkskurve', adj = c.sharp ? 'Scharfe ' : 'Gefährliche ';
       list.push({ id: c.id, lat: c.lat, lon: c.lon, rd: c.start - nav.along, kind: 'curve', text: '⚠ ' + adj + lr, speech: 'Achtung, ' + adj.toLowerCase() + lr });
     }
-    if (set.sHills) for (const h of nav.hills || []) if (h.along > nav.along - 10) list.push({ ...h, rd: h.along - nav.along, kind: 'hill' });
     if (set.sTraffic) for (const t of traffic.items) if (t.kind === 'warning' && t.jam || t.kind === 'closure')
       list.push({ id: t.id, lat: t.lat, lon: t.lon, kind: 'traffic', far: true, text: t.kind === 'closure' ? 'Sperrung voraus' : 'Stau voraus', speech: t.kind === 'closure' ? 'Sperrung voraus' : 'Stau voraus' });
     return list;
@@ -979,20 +978,31 @@ function speedUpdate() {
   if (!last || dist(last, me) > 15) { trail.push({ lat: me.lat, lon: me.lon }); if (trail.length > 12) trail.shift(); }
   if (set.sLimit && me.speed > 1 && Date.now() - lastLimitReq > 8000) fetchLimit();
   // erlaubtes Tempo = Straßenlimit, gedeckelt durch Bus-Höchstgeschwindigkeit
-  let lim = null, note = '';
+  let lim = null, note = '', posted = null, kind = 'num', busL = null;
   // Navigation: Limit direkt aus der Route (sofort, ohne Verzögerung); sonst per Map-Matching
   const e = nav && nav.off === 0 ? edgeAtIdx(nav, nav.idx) : null;
-  const src = e && (e.lim || e.unl || e.cls === 'motorway') ? { limit: e.lim, unlimited: e.unl, cls: e.cls } : road && Date.now() - road.t < 60000 ? road : null;
+  const src = e && (e.lim || e.unl || e.sig || e.cls === 'motorway') ? { limit: e.lim, unlimited: e.unl, cls: e.cls, sig: e.sig, busLim: e.busLim } : road && Date.now() - road.t < 60000 ? road : null;
   if (src) {
-    if (src.limit) { lim = Math.min(src.limit, vmax()); if (src.limit > vmax()) note = `Straße ${src.limit} · Bus ${vmax()}`; }
-    else if (src.unlimited || src.cls === 'motorway') { lim = vmax(); note = 'Bus-Höchstgeschwindigkeit'; }
-    // Deutschland/Österreich: Reisebus außerorts höchstens 80 (außer Autobahn/Kraftfahrstraße)
-    const cc = nav ? ccAt(nav.idx) : hereCC;
-    if (lim > 80 && (cc === 'DE' || cc === 'AT') && src.cls !== 'motorway' && src.cls !== 'trunk') { lim = 80; note = 'Bus außerorts max. 80'; }
+    const cc = nav ? ccAt(nav.idx) : hereCC, fast = src.cls === 'motorway' || src.cls === 'trunk';
+    // Schild an der Straße
+    if (src.limit) posted = src.limit;
+    else if (src.unlimited || src.cls === 'motorway') { kind = 'none'; }
+    if (src.sig) kind = posted ? 'sig' : 'signone';
+    // Bus: Autobahn/Kraftfahrstraße max. Einstellung (Standard 100), außerorts in DE/AT 80
+    busL = vmax();
+    if ((cc === 'DE' || cc === 'AT') && !fast) busL = Math.min(busL, 80);
+    if (src.busLim) busL = Math.min(busL, src.busLim);
+    lim = posted ? Math.min(posted, busL) : busL;
+    if (kind === 'none') note = (cc === 'DE' ? 'Kein Limit · Richtgeschw. 130 · ' : '') + 'Bus ' + busL;
+    else if (kind === 'sig' || kind === 'signone') note = 'Elektronische Anzeige beachten!';
+    else if (posted && posted > busL) note = 'Straße ' + posted + ' · Bus ' + busL;
   }
   const show = set.sLimit && lim != null;
   $('limitSign').hidden = !show;
-  $('limitVal').textContent = show ? lim : '';
+  const ls = $('limitSign'); ls.classList.toggle('none', show && kind === 'none'); ls.classList.toggle('sig', show && (kind === 'sig' || kind === 'signone'));
+  $('limitVal').textContent = !show ? '' : kind === 'none' ? '' : kind === 'signone' ? '?' : posted;
+  const showBus = show && (kind !== 'num' || (posted && busL < posted));
+  $('busSign').hidden = !showBus; $('busVal').textContent = showBus ? busL : '';
   $('limitNote').textContent = show ? note : '';
   const over = show && kmh != null && kmh > lim + 4;
   // zu schnell: ab 1 km/h doppelt so groß, ab 5 km/h groß in der Mitte (60 % des Bildschirms), rot leuchtend
@@ -1260,6 +1270,7 @@ function navUpdate() {
   const along = nav.along, rest = Math.max(0, nav.total - along);
   setRouteProgress(nav.total ? along / nav.total : 0);
   parkUpdate();
+  hillUpdate();
   // nächstes Manöver
   const m = nav.mans.find(x => nav.cum[Math.min(x.begin_shape_index, nav.cum.length - 1)] > along + 3) || nav.mans[nav.mans.length - 1];
   const md = Math.max(0, nav.cum[Math.min(m.begin_shape_index, nav.cum.length - 1)] - along);
@@ -1383,7 +1394,7 @@ async function loadCountries(n) {
     n.curves = computeCurves(n);
     computePlan(n);
     if (nav === n) { navUpdate(); nbRestShow(); }
-    loadRoadworks(n); loadLanes(n); loadTurnChecks(n); loadHills(n); loadParking(n);
+    loadRoadworks(n); loadLanes(n); loadTurnChecks(n); loadHills(n); loadParking(n); loadSpeedTags(n);
   } catch {}
 }
 function edgeAtIdx(n, i) {
@@ -1444,6 +1455,53 @@ function tightReason(t, angle) {
   if (angle >= 135 && !/_link$/.test(hw)) return 'Sehr spitzer Abbiegewinkel';
   return null;
 }
+/* ---------- Berg-Anzeige: Höhenprofil + rechtzeitig „Gang runter“ ---------- */
+function hillUpdate() {
+  const box = $('hillBox');
+  if (!nav || !set.sHills || !nav.hills || !nav.prof) { box.hidden = true; return; }
+  const v = me?.speed || 0, lead = Math.max(1500, Math.min(3000, v * 90));   // ca. 1,5 Minuten vorher
+  const h = nav.hills.find(x => x.along + x.len > nav.along && x.along - nav.along < lead);
+  if (!h) { box.hidden = true; return; }
+  const d = h.along - nav.along, on = d <= 0;
+  box.hidden = false; box.className = (h.up ? 'up' : 'down') + (d < 600 ? ' near' : '');
+  const act = h.up ? 'Gang runter ⬇' : 'Motorbremse · Gang runter';
+  $('hillTxt').innerHTML = `<b>${h.up ? '⛰ Berg hoch' : '⛰ Gefälle'} ${h.pct} %${h.pmax > h.pct + 1 ? ' (bis ' + h.pmax + ' %)' : ''}</b><span>${on ? 'noch ' + esc(fmtDist(h.along + h.len - nav.along)) : 'in ' + esc(fmtDist(d))} · ${esc(fmtDist(h.len))} lang</span><em>${act}</em>`;
+  drawProfile(h);
+  // Ansage: früh (ca. 1,5 min vorher) und nochmal kurz vorm Anstieg
+  if (!on && !nav.said.has(h.id + ':early') && d > 700) {
+    nav.said.add(h.id + ':early'); beep(2);
+    say(buddy(h.up ? 'hillUp' : 'hillDown') + h.speech.replace('{d}', spokenDist(Math.round(d / 100) * 100)), false, 'hill');
+  }
+  if (!on && d < 300 && !nav.said.has(h.id + ':now')) {
+    nav.said.add(h.id + ':now'); nav.said.add(h.id + ':early'); beep(3);
+    say(h.up ? 'Jetzt runterschalten, der Berg geht los!' : 'Jetzt Gang runter und Retarder rein!', false, 'hill');
+  }
+}
+function drawProfile(h) {
+  const cv = $('hillCv'), r = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== W * r) { cv.width = W * r; cv.height = H * r; }
+  const c = cv.getContext('2d'); c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, W, H);
+  const { D, Z } = nav.prof, a0 = nav.along - 300, a1 = nav.along + 4700, pts = [];
+  for (let i = 0; i < D.length; i++) if (D[i] >= a0 && D[i] <= a1 && isFinite(Z[i])) pts.push([D[i], Z[i]]);
+  if (pts.length < 2) return;
+  let zmin = Math.min(...pts.map(p => p[1])), zmax = Math.max(...pts.map(p => p[1]));
+  if (zmax - zmin < 60) { const m = (zmax + zmin) / 2; zmin = m - 30; zmax = m + 30; }
+  const X = a => (a - a0) / (a1 - a0) * W, Y = z => H - 4 - (z - zmin) / (zmax - zmin) * (H - 10);
+  c.beginPath(); c.moveTo(X(pts[0][0]), H);
+  for (const [a, z] of pts) c.lineTo(X(a), Y(z));
+  c.lineTo(X(pts[pts.length - 1][0]), H); c.closePath();
+  c.fillStyle = 'rgba(255,255,255,.18)'; c.fill();
+  // Berg-Abschnitt farbig
+  c.save(); c.beginPath(); c.rect(X(h.along), 0, X(h.along + h.len) - X(h.along), H); c.clip();
+  c.beginPath(); c.moveTo(X(pts[0][0]), H); for (const [a, z] of pts) c.lineTo(X(a), Y(z)); c.lineTo(X(pts[pts.length - 1][0]), H); c.closePath();
+  c.fillStyle = h.up ? 'rgba(255,170,0,.85)' : 'rgba(80,170,255,.85)'; c.fill(); c.restore();
+  c.beginPath(); for (const [a, z] of pts) c.lineTo(X(a), Y(z)); c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
+  // du bist hier
+  let zh = pts[0][1]; for (const [a, z] of pts) if (a <= nav.along) zh = z;
+  c.fillStyle = '#ff2d55'; c.beginPath(); c.arc(X(nav.along), Y(zh), 5, 0, 7); c.fill();
+}
+
 /* ---------- Steigungen und Gefälle aus Höhendaten ---------- */
 async function loadHills(n) {
   if (n.hillsTried) return; n.hillsTried = true;
@@ -1453,6 +1511,7 @@ async function loadHills(n) {
     const H = j.range_height || []; if (H.length < 5) return;
     const scale = n.total / (H[H.length - 1][0] || n.total);     // Höhenprofil-Abstand → Routenmeter
     const D = H.map(x => x[0] * scale), Z = H.map(x => x[1] == null ? NaN : x[1]);
+    n.prof = { D, Z };
     const W = Math.max(1, Math.round(300 / step));                 // Steigung über ~300 m
     const g = D.map((d, i) => { const k = Math.min(D.length - 1, i + W); return D[k] > d && isFinite(Z[k]) && isFinite(Z[i]) ? (Z[k] - Z[i]) / (D[k] - d) : 0; });
     const out = [];
@@ -1470,16 +1529,47 @@ async function loadHills(n) {
       }
     }
     out.sort((x, y) => x.a - y.a);
-    n.hills = out.filter((h, k) => !out.slice(0, k).some(o => o.up === h.up && h.a - (o.a + o.len) < 300)).map((h, k) => {
+    // Anstiege kurz hintereinander = ein Berg
+    const mg = [];
+    for (const h of out) {
+      const pv = mg.filter(x => x.up === h.up).pop();
+      if (pv && h.a - (pv.a + pv.len) < 800) { pv.len = Math.max(pv.len, h.a + h.len - pv.a); pv.dz += h.dz; pv.pmax = Math.max(pv.pmax, h.pct); pv.pct = Math.round(pv.dz / pv.len * 100); }
+      else mg.push({ ...h, pmax: h.pct });
+    }
+    n.hills = mg.sort((x, y) => x.a - y.a).map((h, k) => {
       const i = Math.max(0, n.cum.findIndex(c => c >= h.a)), pt = n.pts[i] || n.pts[0];
       const lenS = spokenLen(h.len), lenT = fmtDist(h.len);
-      return { id: 'hill' + k + ':' + Math.round(h.a), lat: pt.lat, lon: pt.lon, along: h.a, up: h.up,
+      return { id: 'hill' + k + ':' + Math.round(h.a), lat: pt.lat, lon: pt.lon, along: h.a, up: h.up, len: h.len, pct: h.pct, pmax: h.pmax, dz: h.dz,
         text: (h.up ? '⛰ Steigung ' : '⛰ Gefälle ') + h.pct + ' % · ' + lenT,
         speech: h.up
-          ? `In {d} geht’s ${h.pct >= 8 ? 'steil ' : ''}bergauf, ${h.pct} Prozent auf ${lenS}. Vorher ein bisschen mehr Gas geben oder einen Gang runterschalten.`
-          : `In {d} geht’s ${h.pct >= 8 ? 'steil ' : ''}bergab, ${h.pct} Prozent auf ${lenS}. Gang runter und Retarder rein, nicht nur auf die Bremse.` };
+          ? `In {d} geht’s ${h.pct >= 8 ? 'steil ' : ''}bergauf, ${h.pct} Prozent auf ${lenS}${h.pmax > h.pct + 1 ? ', an der steilsten Stelle ' + h.pmax + ' Prozent' : ''}. Vorher ein bisschen mehr Gas geben oder einen Gang runterschalten.`
+          : `In {d} geht’s ${h.pct >= 8 ? 'steil ' : ''}bergab, ${h.pct} Prozent auf ${lenS}${h.pmax > h.pct + 1 ? ', an der steilsten Stelle ' + h.pmax + ' Prozent' : ''}. Gang runter und Retarder rein, nicht nur auf die Bremse.` };
     });
     if (nav === n) checkWarnings();
+  } catch {}
+}
+// Strecken mit elektronischer Anzeige (Wechselverkehrszeichen) und Limits ohne Zahl aus OSM
+async function loadSpeedTags(n) {
+  if (n.spTried) return; n.spTried = true;
+  try {
+    const ids = [...new Set(n.edges.filter(e => e.w && (e.cls === 'motorway' || e.cls === 'trunk' || !e.lim)).map(e => e.w))].slice(0, 900), tags = {};
+    for (let i = 0; i < ids.length; i += 150) {
+      const r = await fetch('https://api.openstreetmap.org/api/0.6/ways.json?ways=' + ids.slice(i, i + 150).join(','));
+      if (!r.ok) break;
+      for (const w of (await r.json()).elements) tags[w.id] = w.tags || {};
+    }
+    const ZONE = { urban: 50, rural: 100, motorway: null, trunk: null, living_street: 7, zone30: 30, zone20: 20 };
+    for (const e of n.edges) {
+      const t = tags[e.w]; if (!t) continue;
+      const ms = t.maxspeed || '', fw = t['maxspeed:forward'], var_ = t['maxspeed:variable'];
+      if (ms === 'signals' || /^(yes|obstruction|traffic|weather)/.test(var_ || '') || /signals/.test(fw || '')) e.sig = true;
+      const z = ms.match(/^[A-Z]{2}:(\w+)$/);
+      if (!e.lim && z && ZONE[z[1]] !== undefined) { if (ZONE[z[1]]) e.lim = ZONE[z[1]]; else if (z[1] === 'motorway') e.unl = true; e.zone = z[1]; }
+      if (ms === 'none') e.unl = true;
+      const bus = parseInt(t['maxspeed:bus'] || t['maxspeed:coach'] || t['maxspeed:hgv'] || '');
+      if (bus > 0 && bus < 200) e.busLim = bus;
+    }
+    if (nav === n) speedUpdate();
   } catch {}
 }
 async function loadTurnChecks(n) {
@@ -2300,5 +2390,5 @@ for (const id of ['sideBar', 'mapBar', 'navBanner', 'tabs', 'top', 'altPanel']) 
 new MutationObserver(() => { if (!document.body.classList.contains('navigating')) { clearTimeout(uiTimer); if (document.body.classList.contains('ui-show')) { document.body.classList.remove('ui-show'); } setTimeout(() => map.resize(), 0); } })
   .observe(document.body, { attributes: true, attributeFilter: ['class'] });
 let uiHintShown = false;
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, neuralSpeak, readyIds, warmNeural, loadHills, loadParking, parkUpdate, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, hillUpdate, speedUpdate, neuralSpeak, readyIds, warmNeural, loadHills, loadParking, parkUpdate, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
