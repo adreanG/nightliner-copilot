@@ -995,7 +995,13 @@ function speedUpdate() {
   $('limitVal').textContent = show ? lim : '';
   $('limitNote').textContent = show ? note : '';
   const over = show && kmh != null && kmh > lim + 4;
-  $('curSpeed').classList.toggle('over', over);
+  // zu schnell: ab 1 km/h doppelt so groß, ab 5 km/h groß in der Mitte (60 % des Bildschirms), rot leuchtend
+  const dv = show && kmh != null ? Math.round(kmh) - lim : -99, cs = $('curSpeed');
+  cs.classList.toggle('over', dv >= 1);
+  cs.classList.toggle('x2', dv >= 1 && dv < 5);
+  cs.classList.toggle('big', dv >= 5);
+  document.body.classList.toggle('speed-big', dv >= 5);
+  cs.dataset.lim = show ? 'erlaubt ' + lim : '';
   if (over && set.sSpeedWarn && Date.now() - lastSpeedBeep > 30000) { lastSpeedBeep = Date.now(); beep(1); if (navigator.vibrate) navigator.vibrate(150); }
 }
 

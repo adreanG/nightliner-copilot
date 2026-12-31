@@ -358,3 +358,15 @@ body.navigating:not(.ui-show):not(.park-flash) #parkChip{display:none}
 @keyframes parkGlow{0%,100%{box-shadow:0 4px 14px rgba(0,0,0,.4)}50%{box-shadow:0 0 0 4px rgba(120,180,255,.9),0 0 28px 8px rgba(60,140,255,.85)}}
 .nv-st{display:block;opacity:.85;margin-top:3px}
 #neuralPick{display:flex;flex-direction:column;gap:12px;margin:8px 0 14px}
+
+/* Zu schnell: Tempo-Feld wächst und leuchtet rot */
+#curSpeed{transition:transform .25s ease-out}
+#curSpeed.over{background:#e3001b;box-shadow:0 0 18px 4px rgba(255,0,30,.7)}
+#curSpeed.x2{transform:scale(2);transform-origin:left bottom;animation:spGlow 1s ease-in-out infinite}
+#curSpeed.big{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:80vw;height:75vh;max-width:none;z-index:900;border-radius:28px;pointer-events:none;background:rgba(227,0,27,.92);animation:spGlowBig .8s ease-in-out infinite}
+#curSpeed.big b{font-size:min(38vw,32vh);line-height:1}
+#curSpeed.big span{font-size:min(7vw,5vh);opacity:1;margin-top:1vh}
+#curSpeed.big::after{content:attr(data-lim);font-size:min(7vw,5vh);font-weight:800;margin-top:1.5vh;color:#fff}
+body.speed-big #speedBox{transform:none!important}
+@keyframes spGlow{0%,100%{box-shadow:0 0 12px 3px rgba(255,0,30,.6)}50%{box-shadow:0 0 30px 10px rgba(255,0,30,.95)}}
+@keyframes spGlowBig{0%,100%{box-shadow:0 0 40px 12px rgba(255,0,30,.6);background:rgba(227,0,27,.88)}50%{box-shadow:0 0 110px 40px rgba(255,0,30,.95);background:rgba(255,20,40,.97)}}
