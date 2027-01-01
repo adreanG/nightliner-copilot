@@ -420,3 +420,9 @@ body.road-land #nbThen{background:rgba(0,0,0,.12);color:#111}
 body.road-land .nb-sub,body.road-land .nb-sub button{color:#111}
 body.road-land #navBanner .sg-tight{color:#8a0010}
 .me.hide3d{visibility:hidden!important}
+
+/* Bericht-Karte */
+#mailCard{position:fixed;left:10px;right:10px;bottom:calc(4.2rem + var(--safe-b));z-index:1000;background:#1c2330;color:#fff;border:2px solid #3d8bff;border-radius:16px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:10px}
+#mailCard[hidden]{display:none}
+.row2{display:flex;gap:8px;flex-wrap:wrap}
+.row2 button{flex:1;min-width:140px}

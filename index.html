@@ -93,6 +93,15 @@
       <div id="dNow" class="now"></div>
       <div id="dBars"></div>
       <p class="muted small">Grundlage: VO (EG) 561/2006, vereinfacht für eine Person ohne Doppelbesatzung. Verbindlich ist immer der Fahrtenschreiber.</p>
+      <h3>Bericht per E-Mail</h3>
+      <label>Deine E-Mail-Adresse
+        <input type="email" id="sMail" placeholder="name@beispiel.de" autocomplete="email">
+      </label>
+      <label>Wochenruhe zählt ab (dann stehen Woche und Doppelwoche wieder auf 0)
+        <select id="sWeekRest"><option value="24">24 Stunden (verkürzte Wochenruhe)</option><option value="45">45 Stunden (regelmäßige Wochenruhe)</option><option value="66">66 Stunden</option></select>
+      </label>
+      <label class="sw"><input type="checkbox" id="sMailAuto" checked> Nach der Wochenruhe und nach 28 Tagen automatisch den Bericht zum Senden vorbereiten (ältere Protokolle werden danach gelöscht)</label>
+      <div class="row2"><button id="sendWeek">✉ Wochenbericht senden</button><button id="sendDbl">✉ Doppelwoche senden</button></div>
       <h3>Protokoll</h3>
       <ul id="dLog" class="list"></ul>
       <button id="dClear" class="ghost">Protokoll löschen</button>
@@ -204,11 +213,12 @@
       <button id="osmReload">Blitzer live abgleichen</button>
       <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
       <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen, Routen) · Karte: OpenFreeMap · Routing: Valhalla/FOSSGIS · Suche: Photon/Nominatim · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
-      <p class="muted small">Version 5.6</p>
+      <p class="muted small">Version 5.7</p>
     </div>
   </section>
 </main>
 
+<div id="mailCard" hidden><div id="mailTxt"></div><div class="row2"><button id="mailGo" class="primary">✉ Jetzt senden</button><button id="mailLater" class="ghost">Später</button></div></div>
 <nav id="tabs">
   <button data-v="map" class="on">Karte</button>
   <button data-v="traffic">Verkehr</button>

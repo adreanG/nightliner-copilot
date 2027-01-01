@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sParkSay: false, sDuck: true, sAudioOut: 'duck', sNeural: true, sVol: '0.8', sPulse: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sBldH: '1.5' };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sParkSay: false, sDuck: true, sAudioOut: 'duck', sNeural: true, sVol: '0.8', sPulse: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sMail: '', sWeekRest: '24', sMailAuto: true, sBldH: '1.5' };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 if (set.sFun === false && !load('settings', {}).sVoiceStyle) set.sVoiceStyle = 'plain';   // alte Einstellung übernehmen
 if (!set.audioOutV2) { set.audioOutV2 = true; set.sAudioOut = 'duck'; }   // KI-Stimme läuft wie Musik: Musik nur leiser drehen
@@ -2256,7 +2256,20 @@ function calcDrive(now = Date.now()) {
   }
   const mon = mondayOf(now), lastMon = mon - 7 * 24 * H;
   const sumDrive = (from, to) => segs.filter(g => g.s === 'drive').reduce((s, g) => s + Math.max(0, Math.min(g.b, to) - Math.max(g.a, from)), 0);
-  return { cont, split, daily, periodStart, cur, week: sumDrive(mon, now), prevWeek: sumDrive(lastMon, mon) };
+  // Wochenruhe: zusammenhängende Pause/Ruhe ab 24/45/66 h (Einstellung) → Woche und Doppelwoche beginnen neu
+  const th = (parseFloat(set.sWeekRest) || 24) * H, rests = weekRests(segs, th);
+  const w1 = rests.length ? rests[rests.length - 1].b : (segs[0]?.a ?? now), w0 = rests.length > 1 ? rests[rests.length - 2].b : (segs[0]?.a ?? now);
+  return { cont, split, daily, periodStart, cur, week: sumDrive(w1, now), prevWeek: sumDrive(w0, w1), weekStart: w1, dblStart: w0, rests,
+    calWeek: sumDrive(mon, now), calPrev: sumDrive(lastMon, mon) };
+}
+function weekRests(segs, th) {
+  const out = []; let a = null, b = null;
+  for (const g of segs) {
+    if (g.s === 'rest' || g.s === 'break') { if (a == null) a = g.a; b = g.b; }
+    else { if (a != null && b - a >= th) out.push({ a, b }); a = null; }
+  }
+  if (a != null && b - a >= th) out.push({ a, b, open: true });
+  return out;
 }
 function bar(label, used, limit, sub) {
   const p = Math.min(100, used / limit * 100), left = limit - used;
@@ -2275,8 +2288,9 @@ function renderDrive() {
     const reg = c.periodStart + 13 * H, red = c.periodStart + 15 * H;
     html += bar('Arbeitstag bis zur Tagesruhe', now - c.periodStart, 13 * H, `Schichtbeginn ${fmtDay(c.periodStart)} ${fmtTime(c.periodStart)} · Tagesruhe (11 h) beginnen bis <b>${fmtTime(reg)}</b> · verkürzt (9 h, max. 3× zwischen zwei Wochenruhen) bis <b>${fmtTime(red)}</b>`);
   }
-  html += bar('Wochenlenkzeit', c.week, 56 * H, 'Seit Montag 0:00 Uhr, höchstens 56 h.');
-  html += bar('Doppelwoche', c.week + c.prevWeek, 90 * H, `Diese und letzte Woche zusammen höchstens 90 h (letzte Woche: ${fmtDur(c.prevWeek)}).`);
+  const wr = set.sWeekRest || '24';
+  html += bar('Wochenlenkzeit', c.week, 56 * H, `Seit der letzten Wochenruhe (ab ${wr} h) am ${fmtDay(c.weekStart)} ${fmtTime(c.weekStart)}, höchstens 56 h. Kalenderwoche (ab Montag): ${fmtDur(c.calWeek)}.`);
+  html += bar('Doppelwoche', c.week + c.prevWeek, 90 * H, `Seit der Wochenruhe davor (${fmtDay(c.dblStart)}), höchstens 90 h (Woche davor: ${fmtDur(c.prevWeek)}). Kalender-Doppelwoche: ${fmtDur(c.calWeek + c.calPrev)}.`);
   $('dBars').innerHTML = html;
   $('dLog').innerHTML = dlog.slice(-40).reverse().map(e => `<li><span class="t">${SLABEL[e.s]}${e.auto ? ' <small class="muted">(automatisch)</small>' : ''}</span>
     <div class="acts"><input type="datetime-local" value="${toLocalInput(e.t)}" data-edit="${e.t}" aria-label="Zeitpunkt ändern" style="flex:1;min-width:200px">
@@ -2292,6 +2306,80 @@ $('dLog').addEventListener('click', e => {
   dlog = dlog.filter(x => x.t !== t); saveDrive();
 });
 setInterval(() => { if ($('v-drive').classList.contains('active')) renderDrive(); }, 30e3);
+
+/* ---------- Schichtbericht per E-Mail, 28 Tage aufbewahren ---------- */
+const pad2 = n => String(n).padStart(2, '0');
+const dStr = t => { const d = new Date(t); return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`; };
+const tStr = t => { const d = new Date(t); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+function driveReport(from, to, title) {
+  const segs = dlog.map((e, i) => ({ s: e.s, a: e.t, b: dlog[i + 1]?.t ?? Date.now() })).filter(g => g.b > from && g.a < to).map(g => ({ ...g, a: Math.max(g.a, from), b: Math.min(g.b, to) }));
+  const sum = { drive: 0, work: 0, break: 0, rest: 0 }; for (const g of segs) sum[g.s] = (sum[g.s] || 0) + g.b - g.a;
+  const days = new Map();
+  for (const g of segs) {
+    let a = g.a;
+    while (a < g.b) { const d0 = new Date(a); d0.setHours(24, 0, 0, 0); const e = Math.min(g.b, d0.getTime()), k = dStr(a);
+      const o = days.get(k) || { drive: 0, work: 0, break: 0, rest: 0 }; o[g.s] += e - a; days.set(k, o); a = e; }
+  }
+  let t = `${title}\nZeitraum: ${dStr(from)} ${tStr(from)} – ${dStr(to)} ${tStr(to)}\n\n`;
+  t += `SUMME\nLenkzeit: ${fmtDur(sum.drive)}\nAndere Arbeit: ${fmtDur(sum.work)}\nPausen: ${fmtDur(sum.break)}\nRuhezeit: ${fmtDur(sum.rest)}\n\n`;
+  t += 'PRO TAG (Lenkzeit / Arbeit / Pause / Ruhe)\n';
+  for (const [k, o] of days) t += `${k}: ${fmtDur(o.drive)} / ${fmtDur(o.work)} / ${fmtDur(o.break)} / ${fmtDur(o.rest)}\n`;
+  t += '\nPROTOKOLL\n';
+  for (const g of segs) t += `${dStr(g.a)} ${tStr(g.a)}–${tStr(g.b)}  ${SLABEL[g.s]} (${fmtDur(g.b - g.a)})\n`;
+  t += '\nErstellt mit Nightliner Copilot. Verbindlich ist der Fahrtenschreiber.';
+  return t;
+}
+function mailReport(subject, body) {
+  const to = (set.sMail || '').trim();
+  if (!to) { showView('drive'); $('sMail').focus(); alert('Bitte zuerst unter Lenkzeit deine E-Mail-Adresse eintragen.'); return false; }
+  // E-Mail-Programm öffnet sich mit fertigem Bericht – nur noch auf „Senden“ tippen
+  const url = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body.length > 60000 ? body.slice(0, 60000) + '\n…' : body);
+  if (window.__mailHook) window.__mailHook(url); else location.href = url;
+  return true;
+}
+function sendWeek(dbl) {
+  const c = calcDrive(), from = dbl ? c.dblStart : c.weekStart, now = Date.now();
+  return mailReport(`Lenkzeit ${dbl ? 'Doppelwoche' : 'Woche'} ${dStr(from)} – ${dStr(now)}`, driveReport(from, now, dbl ? 'DOPPELWOCHEN-BERICHT' : 'WOCHEN-BERICHT'));
+}
+$('sendWeek').addEventListener('click', () => sendWeek(false));
+$('sendDbl').addEventListener('click', () => sendWeek(true));
+// Hinweis-Karte: Bericht senden (ein Tipp), danach ggf. alte Protokolle löschen
+function mailCard(text, onSend) {
+  const el = $('mailCard'); $('mailTxt').textContent = text; el.hidden = false;
+  $('mailGo').onclick = () => { if (onSend()) el.hidden = true; };
+  $('mailLater').onclick = () => { el.hidden = true; };
+}
+function mailCheck() {
+  if (!set.sMailAuto || !dlog.length) return;
+  const st = load('mailState', {}), now = Date.now();
+  // 1) Wochenruhe gerade zu Ende → Bericht der abgeschlossenen (Doppel-)Woche
+  const segs = dlog.map((e, i) => ({ s: e.s, a: e.t, b: dlog[i + 1]?.t ?? now }));
+  const rests = weekRests(segs, (parseFloat(set.sWeekRest) || 24) * H).filter(r => !r.open);
+  const last = rests[rests.length - 1];
+  if (last && st.week !== last.a && now - last.b < 7 * 24 * H) {
+    const prev = rests[rests.length - 2], from = prev ? prev.b : segs[0].a, from2 = rests[rests.length - 3]?.b ?? from;
+    mailCard(`Wochenruhe erkannt (${fmtDur(last.b - last.a)}). Wochen- und Doppelwochen-Zeit stehen wieder auf 0. Bericht der letzten Woche an ${set.sMail || 'deine E-Mail'} senden?`, () => {
+      const body = driveReport(from, last.a, 'WOCHEN-BERICHT') + '\n\n\n' + driveReport(from2, last.a, 'DOPPELWOCHEN-BERICHT');
+      if (!mailReport(`Lenkzeit Woche ${dStr(from)} – ${dStr(last.a)}`, body)) return false;
+      st.week = last.a; save('mailState', st); return true;
+    });
+    $('mailLater').onclick = () => { $('mailCard').hidden = true; st.week = last.a; save('mailState', st); };
+    return;
+  }
+  // 2) Protokolle älter als 28 Tage → erst senden, dann löschen
+  const cut = now - 28 * 24 * H;
+  if (dlog.length > 1 && dlog[1].t < cut && st.purgeAsk !== new Date().toDateString()) {
+    const old = dlog.filter(e => e.t < cut);
+    mailCard(`${old.length} Protokoll-Einträge sind älter als 28 Tage. Bericht an ${set.sMail || 'deine E-Mail'} senden und danach löschen?`, () => {
+      if (!mailReport(`Lenkzeit-Archiv bis ${dStr(cut)}`, driveReport(dlog[0].t, cut, 'ARCHIV (älter als 28 Tage)'))) return false;
+      const keep = dlog.filter(e => e.t >= cut), lastOld = old[old.length - 1];
+      dlog = [{ ...lastOld, t: cut }, ...keep];        // laufenden Status behalten
+      saveDrive(); st.purgeAsk = new Date().toDateString(); save('mailState', st); return true;
+    });
+    $('mailLater').onclick = () => { $('mailCard').hidden = true; st.purgeAsk = new Date().toDateString(); save('mailState', st); };
+  }
+}
+setTimeout(mailCheck, 4000); setInterval(mailCheck, 10 * MIN);
 // Pausen-Vorschlag zur Essenszeit, wenn du schon länger fährst
 let mealSaid = '';
 const MEAL = [
@@ -2438,5 +2526,5 @@ for (const id of ['sideBar', 'mapBar', 'navBanner', 'tabs', 'top', 'altPanel']) 
 new MutationObserver(() => { if (!document.body.classList.contains('navigating')) { clearTimeout(uiTimer); if (document.body.classList.contains('ui-show')) { document.body.classList.remove('ui-show'); } setTimeout(() => map.resize(), 0); } })
   .observe(document.body, { attributes: true, attributeFilter: ['class'] });
 let uiHintShown = false;
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, hillUpdate, speedUpdate, neuralSpeak, readyIds, warmNeural, loadHills, loadParking, parkUpdate, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, calcDrive, driveReport, mailCheck, setLog: l => { dlog = l; saveDrive(); }, hillUpdate, speedUpdate, neuralSpeak, readyIds, warmNeural, loadHills, loadParking, parkUpdate, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 }
