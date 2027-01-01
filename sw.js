@@ -1,5 +1,5 @@
 // Offline-Hülle: App-Dateien aus dem Cache, Live-Daten immer aus dem Netz.
-const C = 'nightliner-v45';
+const C = 'nightliner-v46';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon.svg', 'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'cams.json', 'sections.json'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C && !k.startsWith('nl-voices')).map(k => caches.delete(k))))); self.clients.claim(); });
