@@ -89,7 +89,7 @@ function group() {
 const layers = { cam: group(), restr: group(), rep: group(), traf: group(), work: group(), park: group() };
 const meEl = document.createElement('div'); meEl.className = 'me bus';
 // Eigene Position: kleiner schwarzer Reisebus von oben, Front zeigt in Fahrtrichtung
-meEl.innerHTML = '<svg viewBox="0 0 24 56" width="30" height="70" aria-hidden="true"><rect x="2" y="2" width="20" height="52" rx="5" fill="#111" stroke="#fff" stroke-width="2"/><rect x="4.5" y="4.5" width="15" height="7" rx="2.5" fill="#7fb2e6"/><rect x="5" y="15" width="14" height="31" rx="2" fill="#262626" stroke="#4a4a4a" stroke-width=".8"/><rect x="8" y="19" width="8" height="5" rx="1" fill="#3a3a3a"/><rect x="8" y="35" width="8" height="5" rx="1" fill="#3a3a3a"/><rect x="0" y="7" width="3" height="4" rx="1" fill="#111" stroke="#fff" stroke-width="1"/><rect x="21" y="7" width="3" height="4" rx="1" fill="#111" stroke="#fff" stroke-width="1"/><rect x="5" y="50" width="4" height="2.4" rx="1" fill="#e3001b"/><rect x="15" y="50" width="4" height="2.4" rx="1" fill="#e3001b"/><rect x="5.5" y="2.8" width="3" height="1.6" rx=".8" fill="#ffe680"/><rect x="15.5" y="2.8" width="3" height="1.6" rx=".8" fill="#ffe680"/></svg>';
+meEl.innerHTML = '<svg viewBox="0 0 24 56" width="30" height="70" aria-hidden="true"><rect x="2" y="2" width="20" height="52" rx="5" fill="#111" stroke="#fff" stroke-width="2"/><rect x="4.5" y="4.5" width="15" height="7" rx="2.5" fill="#7fb2e6"/><rect x="5" y="15" width="14" height="31" rx="2" fill="#262626" stroke="#4a4a4a" stroke-width=".8"/><rect x="6" y="20" width="12" height="20" rx="1.5" fill="#fff"/><text x="12" y="34.5" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="9.5" fill="#e3001b" transform="rotate(180 12 30)">69</text><rect x="0" y="7" width="3" height="4" rx="1" fill="#111" stroke="#fff" stroke-width="1"/><rect x="21" y="7" width="3" height="4" rx="1" fill="#111" stroke="#fff" stroke-width="1"/><rect x="5" y="50" width="4" height="2.4" rx="1" fill="#e3001b"/><rect x="15" y="50" width="4" height="2.4" rx="1" fill="#e3001b"/><rect x="5.5" y="2.8" width="3" height="1.6" rx=".8" fill="#ffe680"/><rect x="15.5" y="2.8" width="3" height="1.6" rx=".8" fill="#ffe680"/></svg>';
 const meMarker = new maplibregl.Marker({ element: meEl, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([startPos.lon, startPos.lat]);
 let meShown = false;
 // Linien (Engstellen, Route) als GeoJSON – nach jedem Kartenstil-Wechsel neu anlegen
@@ -150,11 +150,52 @@ function ensureLayers() {
   if (!map.getLayer('alts')) map.addLayer({ id: 'alts', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#7d8597', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 16, 12], 'line-opacity': .85 } });
   if (!map.getLayer('route-casing')) {
     map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#5c0012', 'line-gradient': routeGrad(routeFrac, true), 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 6, 16, 18] } });
+    if (!map.getSource('bus3d')) map.addSource('bus3d', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ff1f4b', 'line-gradient': routeGrad(routeFrac, false), 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.5, 16, 12] } });
     map.addLayer({ id: 'restr', type: 'line', source: 'restr', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#ff4757', 'line-width': 3, 'line-opacity': .35 } });
   }
 }
 map.on('style.load', ensureLayers);
+map.on('style.load', () => { if (!map.getLayer('bus3d')) { try { map.addLayer({ id: 'bus3d', type: 'fill-extrusion', source: 'bus3d', paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'], 'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': false } }); } catch {} } bus3d(); });
+
+/* ---------- Reisebus in 3D (mit 69 auf dem Dach) ---------- */
+let busHd = 0;
+const SEG = { a: [0, 1, 1, 1], b: [1, .5, 1, 1], c: [1, 0, 1, .5], d: [0, 0, 1, 0], e: [0, 0, 0, .5], f: [0, .5, 0, 1], g: [0, .5, 1, .5] };
+const DIG = { 6: 'afgedc', 9: 'abcdfg' };
+function bus3d() {
+  const src = map.getSource('bus3d'); if (!src) return;
+  const on = me && set.s3d && map.getPitch() > 15;
+  meEl.classList.toggle('hide3d', !!on);
+  if (!on) { src.setData({ type: 'FeatureCollection', features: [] }); return; }
+  if (me.heading != null && (me.speed || 0) > 1) busHd = me.heading;
+  // Maßstab: echter Bus 19 × 2,55 × 4 m, auf dem Bildschirm etwa 70 Pixel lang
+  const mpp = 156543.03 * Math.cos(me.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
+  const k = Math.max(1, 88 * mpp / 19), L = 19 * k, W = 2.55 * k, H = 3.9 * k;
+  const h = busHd * Math.PI / 180, sn = Math.sin(h), cs = Math.cos(h), mLat = 111320, mLon = 111320 * Math.cos(me.lat * Math.PI / 180);
+  const P = (f, r) => [me.lon + (f * sn + r * cs) / mLon, me.lat + (f * cs - r * sn) / mLat];   // f = vorwärts, r = rechts (Meter)
+  const box = (f0, f1, r0, r1, b, ht, c) => ({ type: 'Feature', properties: { b, h: ht, c }, geometry: { type: 'Polygon', coordinates: [[P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1), P(f0, r0)]] } });
+  const F = [], hl = L / 2, hw = W / 2;
+  F.push(box(-hl, hl - 1.6 * k, -hw, hw, 0.35 * k, H, '#111'));                  // Aufbau schwarz
+  F.push(box(hl - 1.6 * k, hl, -hw, hw, 0.35 * k, H * 0.93, '#2a5f9e'));         // Frontscheibe
+  F.push(box(-hl, -hl + 0.25 * k, -hw, -hw + 0.6 * k, 0.8 * k, 1.4 * k, '#e3001b'));  // Rücklichter
+  F.push(box(-hl, -hl + 0.25 * k, hw - 0.6 * k, hw, 0.8 * k, 1.4 * k, '#e3001b'));
+  F.push(box(hl - 0.2 * k, hl + 0.02 * k, -hw, -hw + 0.5 * k, 0.6 * k, 1.0 * k, '#ffe680')); // Scheinwerfer
+  F.push(box(hl - 0.2 * k, hl + 0.02 * k, hw - 0.5 * k, hw, 0.6 * k, 1.0 * k, '#ffe680'));
+  for (const f of [-hl + 2.2 * k, -hl + 3.6 * k, hl - 4.2 * k]) { F.push(box(f - 0.55 * k, f + 0.55 * k, -hw - 0.05 * k, -hw + 0.3 * k, 0, 1.0 * k, '#222')); F.push(box(f - 0.55 * k, f + 0.55 * k, hw - 0.3 * k, hw + 0.05 * k, 0, 1.0 * k, '#222')); }   // Räder
+  // Dach: weißes Feld mit roter 69 (von hinten lesbar)
+  const rb = H, rt = H + 0.06 * k;
+  F.push(box(-3.4 * k, 3.4 * k, -hw + 0.08 * k, hw - 0.08 * k, rb, rt, '#ffffff'));
+  const dw = 0.62 * k, dh = 3.8 * k, th = 0.26 * k;
+  [['6', -0.55 * k], ['9', 0.55 * k]].forEach(([d, cx]) => {
+    for (const sg of DIG[d]) {
+      const [u0, v0, u1, v1] = SEG[sg];
+      const x0 = cx - dw / 2 + u0 * dw, x1 = cx - dw / 2 + u1 * dw, y0 = -dh / 2 + v0 * dh, y1 = -dh / 2 + v1 * dh;
+      F.push(box(Math.min(y0, y1) - th / 2, Math.max(y0, y1) + th / 2, Math.min(x0, x1) - th / 2, Math.max(x0, x1) + th / 2, rt, rt + 0.05 * k, '#e3001b'));
+    }
+  });
+  src.setData({ type: 'FeatureCollection', features: F });
+}
+map.on('zoomend', bus3d); map.on('pitchend', bus3d);
 let follow = true;
 map.on('dragstart', () => { follow = false; editTouched = true; });
 map.on('error', e => { if (!navigator.onLine) info('Offline: Karte nicht verfügbar, Warnungen laufen weiter.'); });
@@ -574,6 +615,7 @@ function onPos(p) {
   $('speed').textContent = Math.round(me.speed * 3.6) + ' km/h';
   meMarker.setLngLat([me.lon, me.lat]); if (!meShown) { meMarker.addTo(map); meShown = true; }
   if (me.heading != null) { meMarker.setRotation(me.heading); meEl.classList.add('dir'); }
+  bus3d();
   if (nav) navUpdate();
   followMe();
   speedUpdate();
