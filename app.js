@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sParkSay: false, sDuck: true, sAudioOut: 'duck', sNeural: true, sVol: '0.8', sPulse: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sVehicle: 'bus', sFood: true, sMail: '', sWeekRest: '24', sMailAuto: true, sBldH: '1.5' };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sParkSay: false, sDuck: true, sAudioOut: 'duck', sNeural: true, sVol: '0.8', sPulse: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sVehicle: 'bus', sTourAuto: true, sFood: true, sMail: '', sWeekRest: '24', sMailAuto: true, sBldH: '1.5' };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 if (set.sFun === false && !load('settings', {}).sVoiceStyle) set.sVoiceStyle = 'plain';   // alte Einstellung übernehmen
 if (!set.audioOutV2) { set.audioOutV2 = true; set.sAudioOut = 'duck'; }   // KI-Stimme läuft wie Musik: Musik nur leiser drehen
@@ -2455,14 +2455,114 @@ $('tList').addEventListener('click', async e => {
   const st = tour.find(x => x.id === id); if (!st) return;
   const q = st.addr || [st.venue, st.city].filter(Boolean).join(', ');
   showView('map'); info('Suche ' + q + ' …');
+  if (st.lat) { startNav({ lat: st.lat, lon: st.lon, name: st.venue || st.city }); return; }
   try { const g = await geocode(q); if (!g.length) throw new Error(); startNav({ lat: g[0].lat, lon: g[0].lon, name: st.city }); }
   catch { info('Adresse nicht gefunden: ' + q); }
 });
 $('tCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('tJson').value); $('tCopy').textContent = 'Kopiert'; } catch { $('tJson').select(); } });
 $('tImport').addEventListener('click', () => {
-  try { const d = JSON.parse($('tJson').value); if (Array.isArray(d)) { tour = d.filter(s => s && s.date && s.city).map(s => ({ id: s.id || 's' + Math.random().toString(36).slice(2), date: String(s.date), time: String(s.time || ''), city: String(s.city), venue: String(s.venue || ''), addr: String(s.addr || ''), notes: String(s.notes || '') })); saveTour(); $('tImport').textContent = 'Übernommen'; } }
+  try { const d = JSON.parse($('tJson').value); if (Array.isArray(d)) { tour = d.filter(s => s && s.date && s.city).map(s => ({ id: s.id || 's' + Math.random().toString(36).slice(2), date: String(s.date), time: String(s.time || ''), city: String(s.city), venue: String(s.venue || ''), addr: String(s.addr || ''), notes: String(s.notes || '') , lat: +s.lat || null, lon: +s.lon || null, show: !!s.show})); saveTour(); $('tImport').textContent = 'Übernommen'; } }
   catch { $('tImport').textContent = 'Ungültiger Text'; }
 });
+
+/* ---------- Tourdaten erkennen (eingefügter Text) ---------- */
+const MON = { jan: 1, januar: 1, january: 1, feb: 2, februar: 2, february: 2, mär: 3, mrz: 3, märz: 3, maerz: 3, mar: 3, march: 3, apr: 4, april: 4, mai: 5, may: 5, jun: 6, juni: 6, june: 6, jul: 7, juli: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9, okt: 10, oct: 10, oktober: 10, october: 10, nov: 11, november: 11, dez: 12, dec: 12, dezember: 12, december: 12 };
+const WD = /\b(mo|di|mi|do|fr|sa|so|mon|tue|wed|thu|fri|sat|sun|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b\.?,?/gi;
+function parseTour(text, startStr) {
+  const out = []; let yr = +(startStr || todayStr()).slice(0, 4), lastM = +(startStr || todayStr()).slice(5, 7);
+  const monRe = Object.keys(MON).sort((a, b) => b.length - a.length).join('|');
+  for (let line of text.split(/\r?\n/)) {
+    line = line.replace(/\s+/g, ' ').trim(); if (line.length < 5) continue;
+    let d = null, m = null, y = null, mt;
+    if ((mt = line.match(/\b(20\d\d)-(\d{1,2})-(\d{1,2})\b/))) { y = +mt[1]; m = +mt[2]; d = +mt[3]; }
+    else if ((mt = line.match(/\b(\d{1,2})\.\s?(\d{1,2})\.(?:\s?(\d{2,4}))?/))) { d = +mt[1]; m = +mt[2]; y = mt[3] ? +mt[3] : null; }
+    else if ((mt = line.match(new RegExp('\\b(\\d{1,2})\\.?\\s(' + monRe + ')\\.?(?:\\s(\\d{4}))?', 'i')))) { d = +mt[1]; m = MON[mt[2].toLowerCase()]; y = mt[3] ? +mt[3] : null; }
+    else if ((mt = line.match(new RegExp('\\b(' + monRe + ')\\.?\\s(\\d{1,2})(?:st|nd|rd|th)?,?(?:\\s(\\d{4}))?', 'i')))) { m = MON[mt[1].toLowerCase()]; d = +mt[2]; y = mt[3] ? +mt[3] : null; }
+    else if ((mt = line.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/))) { d = +mt[1]; m = +mt[2]; y = mt[3] ? +mt[3] : null; }
+    if (!d || !m || m > 12 || d > 31) continue;
+    if (y && y < 100) y += 2000;
+    if (!y) { if (m < lastM - 2) yr++; y = yr; } else yr = y;
+    lastM = m;
+    const tm = line.replace(mt[0], ' ').match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\s?(uhr|h)?\b/i);
+    let rest = line.replace(mt[0], ' ');
+    if (tm) rest = rest.replace(tm[0], ' ');
+    rest = rest.replace(WD, ' ').replace(/\b(tickets?|ausverkauft|sold out|info|mehr|more|buy|kaufen|vip|zusatzshow|neu|new)\b/gi, ' ')
+      .replace(/^[\s\-–—|•·,:@]+|[\s\-–—|•·,:@]+$/g, '').trim();
+    if (!rest) continue;
+    let parts = rest.split(/\s*(?:[|•·–—@\t]|\s-\s|,)\s*/).map(x => x.trim()).filter(Boolean);
+    parts = parts.filter(x => !/^(de|at|ch|nl|be|fr|it|pl|cz|dk|se|no|uk|gb|es|lu|d|a)$/i.test(x) && !/^\(?[A-Z]{2}\)?$/.test(x) || parts.length < 2);
+    let city = parts[0] || '', venue = parts.slice(1).join(', ');
+    // „Venue, Stadt“: steht ein typisches Hallenwort vorne, tauschen
+    if (/halle|arena|club|hall|theater|theatre|stadion|stadium|palladium|garage|werk|fabrik|zenith|kulturzentrum|live|music|tempodrom|festhalle|huxleys|columbia|batschkapp|kantine|muffathalle|docks/i.test(city) && venue) [city, venue] = [venue.split(',').pop().trim(), [city, ...venue.split(',').slice(0, -1)].join(', ').replace(/,\s*$/, '')];
+    city = city.replace(/\s*\((?:[A-Z]{1,3})\)$/, '');
+    out.push({ date: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`, time: tm ? `${tm[1].padStart(2, '0')}:${tm[2]}` : '', city, venue });
+  }
+  const from = startStr || '';
+  return out.filter(x => x.date >= from).sort((a, b) => a.date.localeCompare(b.date));
+}
+let tFound = [];
+$('tfStart').value = todayStr();
+$('tfSearch').addEventListener('click', () => {
+  const n = $('tfName').value.trim(); if (!n) { $('tfName').focus(); return; }
+  window.open('https://www.google.com/search?q=' + encodeURIComponent(n + ' Tour ' + ($('tfStart').value || todayStr()).slice(0, 4) + ' Tourdaten'), '_blank', 'noopener');
+});
+$('tfParse').addEventListener('click', () => {
+  tFound = parseTour($('tfText').value, $('tfStart').value);
+  if (!tFound.length) { $('tfRes').innerHTML = '<li class="m">Keine Termine erkannt. Jede Zeile braucht ein Datum, z. B. „14.03. Köln – Palladium“.</li>'; return; }
+  $('tfRes').innerHTML = `<li class="m"><b>${tFound.length} Termine erkannt.</b> Bitte kurz prüfen. Stadt und Venue kannst du direkt ändern.</li>` + tFound.map((x, i) => `<li class="tfRow"><label class="sw"><input type="checkbox" data-tf="${i}" checked> <b>${esc(new Date(x.date + 'T12:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' }))}${x.time ? ' · ' + x.time : ''}</b></label>
+    <div class="row2"><input data-tfc="${i}" value="${esc(x.city)}" placeholder="Stadt"><input data-tfv="${i}" value="${esc(x.venue)}" placeholder="Venue"></div></li>`).join('') + '<li><button id="tfAdd" class="primary">✓ In den Tourplan übernehmen</button></li>';
+});
+$('tfRes').addEventListener('click', async e => {
+  if (e.target.id !== 'tfAdd') return;
+  const btn = e.target, pick = [];
+  document.querySelectorAll('[data-tf]').forEach(cb => { if (cb.checked) { const i = +cb.dataset.tf; pick.push({ ...tFound[i], city: document.querySelector(`[data-tfc="${i}"]`).value.trim(), venue: document.querySelector(`[data-tfv="${i}"]`).value.trim() }); } });
+  btn.disabled = true; let n = 0, miss = [];
+  const tn = $('tfName').value.trim();
+  for (const x of pick) {
+    if (!x.city || tour.some(s => s.date === x.date && s.city === x.city)) continue;
+    btn.textContent = `Suche Adressen … ${n + 1}/${pick.length}`;
+    let g = [];
+    for (let k = 0; k < 2 && !g.length; k++) {
+      if (k) await new Promise(r => setTimeout(r, 1500));
+      try { g = await geocode([x.venue, x.city].filter(Boolean).join(', ')); } catch {}
+      if (!g.length && x.venue) try { g = await geocode(x.city); } catch {}
+    }
+    if (!g.length) miss.push(x.city);
+    tour.push({ id: 's' + Date.now() + n, date: x.date, time: x.time || '20:00', city: x.city, venue: x.venue, addr: g[0] ? [g[0].name, g[0].sub].filter(Boolean).join(', ') : '', notes: (tn ? tn + ' · ' : '') + 'Konzert' + (x.time ? ' ' + x.time + ' Uhr' : ''), lat: g[0]?.lat ?? null, lon: g[0]?.lon ?? null, show: true });
+    n++;
+  }
+  saveTour();
+  $('tfRes').innerHTML = `<li class="m">✓ ${n} Konzerte im Tourplan. Nach jedem Konzert lädt die App die Route zum nächsten.${miss.length ? '<br>⚠ Ort nicht gefunden: ' + esc(miss.join(', ')) + ' (bitte Adresse unten ergänzen)' : ''}</li>`;
+});
+
+// Nach dem Konzert: Route zum nächsten Stopp in die Navigation
+let tourAuto = load('tourAuto', {}), tourMove = 0;
+function showEnd(s) { const t = new Date(s.date + 'T' + (s.time || '20:00')).getTime(); return t + 3 * H; }   // Konzert + ca. 3 h (Show, Abbau)
+function tourCheck() {
+  if (!set.sTourAuto || nav) return;
+  const now = Date.now(), list = [...tour].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  for (let i = 0; i < list.length - 1; i++) {
+    const s = list[i], nx = list[i + 1];
+    if (!s.show && !s.time) continue;
+    const end = showEnd(s); if (now < end || now > end + 20 * H || tourAuto[s.id]) continue;
+    const go = async () => {
+      tourAuto[s.id] = true; save('tourAuto', tourAuto); $('tourCard').hidden = true;
+      let p = nx.lat ? { lat: nx.lat, lon: nx.lon } : null;
+      if (!p) { try { const g = await geocode(nx.addr || [nx.venue, nx.city].filter(Boolean).join(', ')); if (g.length) p = { lat: g[0].lat, lon: g[0].lon }; } catch {} }
+      if (!p) { info('Nächster Stopp nicht gefunden: ' + nx.city); return; }
+      showView('map'); startNav({ ...p, name: nx.venue || nx.city });
+      say(`Gute Show! Route nach ${nx.city} ist geladen.`, false);
+    };
+    $('tourTxt').textContent = `🎸 Konzert in ${s.city} ist vorbei. Nächster Stopp: ${nx.city}${nx.venue ? ' · ' + nx.venue : ''} (${new Date(nx.date + 'T12:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })}${nx.time ? ', ' + nx.time : ''}).`;
+    $('tourGo').onclick = go; $('tourNo').onclick = () => { tourAuto[s.id] = true; save('tourAuto', tourAuto); $('tourCard').hidden = true; };
+    $('tourCard').hidden = false;
+    // fährt der Bus los (20 s über 10 km/h), Route automatisch laden
+    if (me && (me.speed || 0) * 3.6 > 10 && now - me.t < 20000) { if (!tourMove) tourMove = now; else if (now - tourMove > 20000) go(); } else tourMove = 0;
+    return;
+  }
+  $('tourCard').hidden = true;
+}
+setInterval(tourCheck, 10000); setTimeout(tourCheck, 3000);
 
 /* ---------- Start ---------- */
 speedUpdate(); renderCams(); renderReports(); renderTraffic(); renderTour(); renderDrive();
@@ -2541,7 +2641,7 @@ for (const id of ['sideBar', 'mapBar', 'navBanner', 'tabs', 'top', 'altPanel']) 
 new MutationObserver(() => { if (!document.body.classList.contains('navigating')) { clearTimeout(uiTimer); if (document.body.classList.contains('ui-show')) { document.body.classList.remove('ui-show'); } setTimeout(() => map.resize(), 0); } })
   .observe(document.body, { attributes: true, attributeFilter: ['class'] });
 let uiHintShown = false;
-window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, calcDrive, driveReport, mailCheck, setLog: l => { dlog = l; saveDrive(); }, hillUpdate, speedUpdate, neuralSpeak, readyIds, warmNeural, loadHills, loadParking, parkUpdate, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+window.__nl = { parseTour: (t, f) => parseTour(t, f), tourCheck: () => tourCheck(), setTour: t => { tour = t; saveTour(); }, map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, calcDrive, driveReport, mailCheck, setLog: l => { dlog = l; saveDrive(); }, hillUpdate, speedUpdate, neuralSpeak, readyIds, warmNeural, loadHills, loadParking, parkUpdate, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
 
 
 /* ---------- PKW-Modus: Lenkzeit aus, Essen auf der Karte ---------- */

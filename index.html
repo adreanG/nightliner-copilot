@@ -112,6 +112,16 @@
   <section id="v-tour" class="view">
     <div class="pad">
       <h2>Tourplan</h2>
+      <div class="grid">
+        <input id="tfName" placeholder="Name der Tour / Band" class="wide" autocomplete="off">
+        <label class="wide">Tour beginnt am <input id="tfStart" type="date"></label>
+        <button id="tfSearch" type="button" class="wide">🔎 Tourdaten im Internet suchen</button>
+        <textarea id="tfText" class="wide" rows="6" placeholder="Tourdaten hier einfügen, z. B.&#10;14.03.2027 Köln – Palladium&#10;15.03. Hamburg, Sporthalle 20:00&#10;Sa 16. März München | Zenith"></textarea>
+        <button id="tfParse" type="button" class="primary wide">✨ Termine erkennen</button>
+      </div>
+      <ul id="tfRes" class="list"></ul>
+      <label class="sw"><input type="checkbox" id="sTourAuto" checked> Nach jedem Konzert die Route zum nächsten Stopp in die Navigation laden (fährt der Bus los, startet sie von selbst)</label>
+      <h3>Stopp von Hand eintragen</h3>
       <form id="tForm" class="grid">
         <input id="tDate" type="date" required>
         <input id="tTime" type="time" placeholder="Ankunft">
@@ -217,11 +227,12 @@
       <button id="osmReload">Blitzer live abgleichen</button>
       <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
       <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen, Routen) · Karte: OpenFreeMap · Routing: Valhalla/FOSSGIS · Suche: Photon/Nominatim · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
-      <p class="muted small">Version 5.8</p>
+      <p class="muted small">Version 5.9</p>
     </div>
   </section>
 </main>
 
+<div id="tourCard" hidden><div id="tourTxt"></div><div class="row2"><button id="tourGo" class="primary">🧭 Route laden</button><button id="tourNo" class="ghost">Nein danke</button></div></div>
 <div id="mailCard" hidden><div id="mailTxt"></div><div class="row2"><button id="mailGo" class="primary">✉ Jetzt senden</button><button id="mailLater" class="ghost">Später</button></div></div>
 <nav id="tabs">
   <button data-v="map" class="on">Karte</button>

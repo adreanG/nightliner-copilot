@@ -433,3 +433,8 @@ body.car #tabs{grid-template-columns:repeat(var(--tabs-car,4),1fr)}
 body:not(.car) .car-only{display:none}
 .food{font-size:22px;line-height:1;width:32px;height:32px;display:grid;place-items:center;background:#fff;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,.35);border:2px solid #fff;cursor:pointer}
 .food-mc{border-color:#ffc300}.food-bk{border-color:#d62300}.food-kfc{border-color:#a3080c}.food-pizza{border-color:#2e8b3a}.food-doener{border-color:#c07a2a}
+
+#tourCard{position:fixed;left:10px;right:10px;top:calc(70px + var(--safe-t,0px));z-index:1000;background:#1c2330;color:#fff;border:2px solid #ffb020;border-radius:16px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:10px;font-size:1.05rem}
+#tourCard[hidden]{display:none}
+#tfRes li label.sw{align-items:flex-start}
+.tfRow .row2 input{flex:1;min-width:120px}
