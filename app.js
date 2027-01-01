@@ -999,6 +999,10 @@ function speedUpdate() {
     else if (kind === 'sig' || kind === 'signone') note = 'Elektronische Anzeige beachten!';
     else if (posted && posted > busL) note = 'Straße ' + posted + ' · Bus ' + busL;
   }
+  // Leiste oben wie die Wegweiser: Autobahn blau/weiß, Bundes-/Landstraße gelb/schwarz
+  const rc = src?.cls || '';
+  document.body.classList.toggle('road-mw', rc === 'motorway');
+  document.body.classList.toggle('road-land', ['trunk', 'primary', 'secondary', 'tertiary'].includes(rc));
   const show = set.sLimit && lim != null;
   $('limitSign').hidden = !show;
   const ls = $('limitSign'); ls.classList.toggle('none', show && kind === 'none'); ls.classList.toggle('sig', show && (kind === 'sig' || kind === 'signone'));
