@@ -396,3 +396,14 @@ body.speed-big #speedBox{transform:none!important}
 @keyframes hillGlow{0%,100%{box-shadow:0 0 12px rgba(255,170,0,.4)}50%{box-shadow:0 0 34px 8px rgba(255,170,0,.95)}}
 @keyframes hillGlowB{0%,100%{box-shadow:0 0 12px rgba(80,170,255,.4)}50%{box-shadow:0 0 34px 8px rgba(80,170,255,.95)}}
 @media (orientation:landscape) and (max-height:600px){ body.navigating #hillBox{right:10px;bottom:auto;top:calc(70px + 4.5rem)} }
+
+/* Tempo-Schilder übereinander am linken Rand */
+#speedBox{flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:6px;transition:opacity .3s}
+#speedBox #busSign{margin-bottom:.8rem}
+#limitNote{flex-basis:auto;max-width:42vw;white-space:normal}
+#parkChip{bottom:calc(3.5rem + 26px + 13rem)}
+/* Wichtige Warnung: Tempo-Schilder kurz fast durchsichtig (außer du bist zu schnell) */
+body.has-alert #speedBox,body.navigating:has(#hillBox:not([hidden])) #speedBox{opacity:.3}
+body.has-alert #speedBox:has(#curSpeed.over),body.navigating:has(#hillBox:not([hidden])) #speedBox:has(#curSpeed.over){opacity:1}
+body.has-alert #limitNote{display:none}
+@media (orientation:landscape) and (max-height:600px){ body.navigating #speedBox{bottom:10px} }

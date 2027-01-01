@@ -117,16 +117,16 @@ function setRouteProgress(f) {
 }
 /* Straßen heller */
 function brightRoads() {
+  // Farben nach Straßenart: Autobahn blau, Bundesstraße dunkelgelb, Landstraße braun, Stadtstraßen grün
   const dark = set.sStyle === 'dark';
+  const C = dark
+    ? { mw: '#3d7bff', b: '#c99a00', l: '#9a6a3a', s: '#3f9a52', cmw: '#173b80', cb: '#5e4700', cl: '#4a321b', cs: '#1d4a27' }
+    : { mw: '#2f6fff', b: '#d9a400', l: '#a0683a', s: '#5bbd6b', cmw: '#173f9a', cb: '#8a6900', cl: '#6b4423', cs: '#3a8a48' };
+  const byClass = cas => ['match', ['get', 'class'], 'motorway', cas ? C.cmw : C.mw, ['trunk', 'primary'], cas ? C.cb : C.b, ['secondary', 'tertiary'], cas ? C.cl : C.l, cas ? C.cs : C.s];
   for (const l of map.getStyle().layers) {
     if (l.type !== 'line' || l['source-layer'] !== 'transportation' || /rail|transit|ferry|path|pier|aerialway|bridge_rail|tunnel_rail/.test(l.id)) continue;
     const cas = /casing|outline/.test(l.id);
-    let c;
-    if (cas) c = dark ? '#3a4560' : '#cfc8ba';
-    else if (/motorway|trunk/.test(l.id)) c = dark ? '#e0b85a' : '#ffd987';
-    else if (/primary|secondary/.test(l.id)) c = dark ? '#9aa6c8' : '#fff6cc';
-    else c = dark ? '#7d89aa' : '#ffffff';
-    try { map.setPaintProperty(l.id, 'line-color', c); if (!cas) map.setPaintProperty(l.id, 'line-opacity', 1); } catch {}
+    try { map.setPaintProperty(l.id, 'line-color', byClass(cas)); if (!cas) map.setPaintProperty(l.id, 'line-opacity', 1); } catch {}
   }
 }
 function ensureLayers() {
@@ -918,6 +918,7 @@ function checkWarnings() {
   }
 }
 function showAlert(a) {
+  document.body.classList.add('has-alert');
   const el = $('alert'); el.hidden = false; el.className = a.kind;
   el.innerHTML = `<span>${esc(a.text)}</span><span class="d">${esc(fmtDist(a.d))}</span>`;
   active = a;
@@ -935,7 +936,8 @@ function showAlert(a) {
     pl.style.setProperty('--pd', (1.6 - f * 1.25).toFixed(2) + 's'); pl.hidden = false;
   } else pl.hidden = true;
 }
-function hideAlert() { $('alert').hidden = true; $('skull').hidden = true; $('pulse').hidden = true; active = null; }
+function hideAlert() {
+  document.body.classList.remove('has-alert'); $('alert').hidden = true; $('skull').hidden = true; $('pulse').hidden = true; active = null; }
 setInterval(() => renderReports(), 5 * MIN);
 
 
