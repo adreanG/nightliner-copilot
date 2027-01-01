@@ -426,3 +426,10 @@ body.road-land #navBanner .sg-tight{color:#8a0010}
 #mailCard[hidden]{display:none}
 .row2{display:flex;gap:8px;flex-wrap:wrap}
 .row2 button{flex:1;min-width:140px}
+
+/* PKW-Modus */
+body.car #tabs [data-v="drive"]{display:none}
+body.car #tabs{grid-template-columns:repeat(var(--tabs-car,4),1fr)}
+body:not(.car) .car-only{display:none}
+.food{font-size:22px;line-height:1;width:32px;height:32px;display:grid;place-items:center;background:#fff;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,.35);border:2px solid #fff;cursor:pointer}
+.food-mc{border-color:#ffc300}.food-bk{border-color:#d62300}.food-kfc{border-color:#a3080c}.food-pizza{border-color:#2e8b3a}.food-doener{border-color:#c07a2a}

@@ -29,7 +29,7 @@ const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + St
 const toLocalInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 
 /* ---------- Einstellungen ---------- */
-const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sParkSay: false, sDuck: true, sAudioOut: 'duck', sNeural: true, sVol: '0.8', sPulse: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sMail: '', sWeekRest: '24', sMailAuto: true, sBldH: '1.5' };
+const SET_IDS = { sCam: true, sMob: true, sPol: true, sHeight: true, sTraffic: true, sVoice: true, sBeep: true, sBusH: '4.00', sBusW: '19', sTtl: '4', sFont: '19', sStyle: 'light', s3d: true, sBusL: '19', sAvoidSmall: true, sTolls: true, sFerry: false, sVmax: '100', sSpeedWarn: true, sLimit: true, sBusExempt: true, sSec: true, sOnlyRoute: true, sAutoDrive: true, sSkull: true, sLocalNames: true, sWorks: true, sCurves: true, sHills: true, sPark: true, sParkSay: false, sDuck: true, sAudioOut: 'duck', sNeural: true, sVol: '0.8', sPulse: true, sBuddy: true, sMeal: true, sVoiceStyle: 'soft', sVehicle: 'bus', sFood: true, sMail: '', sWeekRest: '24', sMailAuto: true, sBldH: '1.5' };
 const set = Object.assign({}, SET_IDS, load('settings', {}));
 if (set.sFun === false && !load('settings', {}).sVoiceStyle) set.sVoiceStyle = 'plain';   // alte Einstellung übernehmen
 if (!set.audioOutV2) { set.audioOutV2 = true; set.sAudioOut = 'duck'; }   // KI-Stimme läuft wie Musik: Musik nur leiser drehen
@@ -40,7 +40,8 @@ for (const id in SET_IDS) {
   el.addEventListener('change', () => {
     set[id] = el.type === 'checkbox' ? el.checked : el.value;
     save('settings', set);
-    if (id === 'sBusH' || id === 'sBusW' || id === 'sOnlyRoute') { renderRestrictions(); renderCams(); }
+    if (id === 'sBusH' || id === 'sBusW' || id === 'sOnlyRoute' || id === 'sVehicle') { renderRestrictions(); renderCams(); }
+    if (id === 'sVehicle' || id === 'sFood') vehicleUi();
     if (id === 'sFont') applyFont();
     if (id === 'sLimit' || id === 'sVmax') speedUpdate();
     if (id === 'sStyle') map.setStyle(STYLES[set.sStyle] || STYLES.light);
@@ -49,9 +50,10 @@ for (const id in SET_IDS) {
   });
 }
 function applyFont() { document.documentElement.style.setProperty('--fs', (set.sFont || '19') + 'px'); try { map.resize(); } catch {} }
-const busH = () => parseFloat(String(set.sBusH).replace(',', '.')) || 4;
-const busW = () => parseFloat(String(set.sBusW).replace(',', '.')) || 19;
-const busL = () => parseFloat(String(set.sBusL).replace(',', '.')) || 19;
+const isCar = () => set.sVehicle === 'car';   // PKW-Modus: keine Bus-Grenzen
+const busH = () => isCar() ? 1.6 : parseFloat(String(set.sBusH).replace(',', '.')) || 4;
+const busW = () => isCar() ? 2 : parseFloat(String(set.sBusW).replace(',', '.')) || 19;
+const busL = () => isCar() ? 4.8 : parseFloat(String(set.sBusL).replace(',', '.')) || 19;
 
 /* ---------- Tabs ---------- */
 function showView(v) {
@@ -170,11 +172,18 @@ function bus3d() {
   if (me.heading != null && (me.speed || 0) > 1) busHd = me.heading;
   // Maßstab: echter Bus 19 × 2,55 × 4 m, auf dem Bildschirm etwa 70 Pixel lang
   const mpp = 156543.03 * Math.cos(me.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
-  const k = Math.max(1, 88 * mpp / 19), L = 19 * k, W = 2.55 * k, H = 3.9 * k;
+  const car = isCar(), k = Math.max(1, (car ? 46 : 88) * mpp / (car ? 4.6 : 19)), L = (car ? 4.6 : 19) * k, W = (car ? 1.85 : 2.55) * k, H = (car ? 1.45 : 3.9) * k;
   const h = busHd * Math.PI / 180, sn = Math.sin(h), cs = Math.cos(h), mLat = 111320, mLon = 111320 * Math.cos(me.lat * Math.PI / 180);
   const P = (f, r) => [me.lon + (f * sn + r * cs) / mLon, me.lat + (f * cs - r * sn) / mLat];   // f = vorwärts, r = rechts (Meter)
   const box = (f0, f1, r0, r1, b, ht, c) => ({ type: 'Feature', properties: { b, h: ht, c }, geometry: { type: 'Polygon', coordinates: [[P(f0, r0), P(f1, r0), P(f1, r1), P(f0, r1), P(f0, r0)]] } });
   const F = [], hl = L / 2, hw = W / 2;
+  if (car) {   // PKW: Karosserie, Kabine, Lichter
+    F.push(box(-hl, hl, -hw, hw, 0.25 * k, 0.8 * k, '#c8102e'));
+    F.push(box(-hl * 0.55, hl * 0.35, -hw * 0.85, hw * 0.85, 0.8 * k, H, '#2a3f5f'));
+    F.push(box(hl - 0.1 * k, hl + 0.02 * k, -hw, -hw + 0.4 * k, 0.45 * k, 0.7 * k, '#ffe680')); F.push(box(hl - 0.1 * k, hl + 0.02 * k, hw - 0.4 * k, hw, 0.45 * k, 0.7 * k, '#ffe680'));
+    F.push(box(-hl - 0.02 * k, -hl + 0.1 * k, -hw, -hw + 0.4 * k, 0.45 * k, 0.7 * k, '#ff2030')); F.push(box(-hl - 0.02 * k, -hl + 0.1 * k, hw - 0.4 * k, hw, 0.45 * k, 0.7 * k, '#ff2030'));
+    src.setData({ type: 'FeatureCollection', features: F }); return;
+  }
   F.push(box(-hl, hl - 1.6 * k, -hw, hw, 0.35 * k, H, '#111'));                  // Aufbau schwarz
   F.push(box(hl - 1.6 * k, hl, -hw, hw, 0.35 * k, H * 0.93, '#2a5f9e'));         // Frontscheibe
   F.push(box(-hl, -hl + 0.25 * k, -hw, -hw + 0.6 * k, 0.8 * k, 1.4 * k, '#e3001b'));  // Rücklichter
@@ -753,6 +762,7 @@ function renderRestrictions() {
     const mid = r.pts[Math.floor(r.pts.length / 2)];
     layers.restr.add(mid.lat, mid.lon, 'height', label, `<b>${r.h && r.h < busH() + 0.05 ? 'Durchfahrtshöhe ' + esc(label) : 'Gewichtsgrenze ' + esc(label)}</b>${r.name ? '<br>' + esc(r.name) : ''}<br>Dein Bus: ${busH().toFixed(2).replace('.', ',')} m / ${busW()} t`);
   }
+  if (isCar()) return;   // PKW: keine Höhenschilder
   // Alle anderen Durchfahrtshöhen (Brücken, Unterführungen) als kleines Schild, knappe in Orange
   const shown = new Set(list);
   const hs = (routeOnly() ? hazards().heights.map(x => ({ r: x.r, p: x.pt })) : restr.filter(r => r.h).map(r => ({ r, p: r.pts[Math.floor(r.pts.length / 2)] })))
@@ -990,11 +1000,11 @@ const trail = [];             // letzte Positionen, mind. 15 m auseinander
 let road = null;              // { limit, cls, name, t }
 let hereCC = null;            // Land, in dem du gerade fährst (z. B. 'FR')
 let limitBusy = false, lastLimitReq = 0, lastSpeedBeep = 0;
-const vmax = () => parseFloat(set.sVmax) || 100;
+const vmax = () => isCar() ? 999 : parseFloat(set.sVmax) || 100;
 async function fetchLimit() {
   if (limitBusy || trail.length < 2) return;
   limitBusy = true; lastLimitReq = Date.now();
-  const body = { shape: trail.slice(-8).map(p => ({ lat: p.lat, lon: p.lon })), costing: 'truck', shape_match: 'map_snap',
+  const body = { shape: trail.slice(-8).map(p => ({ lat: p.lat, lon: p.lon })), costing: isCar() ? 'auto' : 'truck', shape_match: 'map_snap',
     filters: { attributes: ['edge.speed_limit', 'edge.road_class', 'edge.names', 'matched.edge_index', 'matched.type', 'admin.country_code', 'node.admin_index'], action: 'include' } };
   try {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
@@ -1034,10 +1044,10 @@ function speedUpdate() {
     if (src.sig) kind = posted ? 'sig' : 'signone';
     // Bus: Autobahn/Kraftfahrstraße max. Einstellung (Standard 100), außerorts in DE/AT 80
     busL = vmax();
-    if ((cc === 'DE' || cc === 'AT') && !fast) busL = Math.min(busL, 80);
-    if (src.busLim) busL = Math.min(busL, src.busLim);
+    if (!isCar() && (cc === 'DE' || cc === 'AT') && !fast) busL = Math.min(busL, 80);
+    if (!isCar() && src.busLim) busL = Math.min(busL, src.busLim);
     lim = posted ? Math.min(posted, busL) : busL;
-    if (kind === 'none') note = (cc === 'DE' ? 'Kein Limit · Richtgeschw. 130 · ' : '') + 'Bus ' + busL;
+    if (kind === 'none') note = isCar() ? (cc === 'DE' ? 'Kein Limit · Richtgeschw. 130' : '') : (cc === 'DE' ? 'Kein Limit · Richtgeschw. 130 · ' : '') + 'Bus ' + busL;
     else if (kind === 'sig' || kind === 'signone') note = 'Elektronische Anzeige beachten!';
     else if (posted && posted > busL) note = 'Straße ' + posted + ' · Bus ' + busL;
   }
@@ -1049,7 +1059,7 @@ function speedUpdate() {
   $('limitSign').hidden = !show;
   const ls = $('limitSign'); ls.classList.toggle('none', show && kind === 'none'); ls.classList.toggle('sig', show && (kind === 'sig' || kind === 'signone'));
   $('limitVal').textContent = !show ? '' : kind === 'none' ? '' : kind === 'signone' ? '?' : posted;
-  const showBus = show && (kind !== 'num' || (posted && busL < posted));
+  const showBus = show && !isCar() && (kind !== 'num' || (posted && busL < posted));
   $('busSign').hidden = !showBus; $('busVal').textContent = showBus ? busL : '';
   $('limitNote').textContent = show ? note : '';
   const over = show && kmh != null && kmh > lim + 4;
@@ -1155,12 +1165,12 @@ async function valhalla(path, body, ms = 30000) {
 async function requestRoute(from, to, costing = 'truck', exclude = [], vias = []) {
   const loc0 = { lat: from.lat, lon: from.lon };
   if (from.heading != null && from.speed > 3) { loc0.heading = Math.round(from.heading); loc0.heading_tolerance = 45; }
-  const o = {
+  const o = isCar() ? { use_highways: 1, use_tolls: set.sTolls ? 0.5 : 0, use_ferry: set.sFerry ? 0.5 : 0 } : {
     height: busH(), width: 2.55, use_highways: 1, use_tolls: set.sTolls ? 0.5 : 0, use_ferry: set.sFerry ? 0.5 : 0,
     use_living_streets: 0, use_tracks: 0, exclude_unpaved: true
   };
   if (costing === 'truck') Object.assign(o, { length: busL(), weight: busW(), axle_load: 11.5, use_truck_route: 1 });
-  if (set.sAvoidSmall) Object.assign(o, { maneuver_penalty: 40, service_penalty: 90, gate_penalty: 600, private_access_penalty: 600 });
+  if (set.sAvoidSmall && !isCar()) Object.assign(o, { maneuver_penalty: 40, service_penalty: 90, gate_penalty: 600, private_access_penalty: 600 });
   const body = { locations: [loc0, ...vias.map(v => ({ lat: v.lat, lon: v.lon, type: 'through' })), { lat: to.lat, lon: to.lon }], costing, costing_options: { [costing]: o }, units: 'kilometers', language: 'de-DE', directions_options: { units: 'kilometers', language: 'de-DE' } };
   if (exclude.length) body.exclude_locations = exclude;
   const j = await valhalla('route', body);
@@ -1214,6 +1224,7 @@ async function checkBusRoute(trip) {
 }
 // Beste erlaubte Route für den Bus finden
 async function planRoute(from, to, vias = []) {
+  if (isCar()) return { trip: await requestRoute(from, to, 'auto', [], vias), how: 'PKW' };
   const truckP = requestRoute(from, to, 'truck', [], vias);
   if (!set.sBusExempt) return { trip: await truckP, how: 'Lkw-Profil' };
   let truck = null; try { truck = await truckP; } catch {}
@@ -1427,7 +1438,7 @@ function encode6(pts) {
 async function loadCountries(n) {
   if (n.ccTried) return; n.ccTried = true;
   try {
-    const j = await valhalla('trace_attributes', { encoded_polyline: encode6(n.pts), shape_match: 'edge_walk', costing: 'truck',
+    const j = await valhalla('trace_attributes', { encoded_polyline: encode6(n.pts), shape_match: 'edge_walk', costing: isCar() ? 'auto' : 'truck',
       filters: { attributes: ['admin.country_code', 'edge.begin_shape_index', 'edge.end_shape_index', 'node.admin_index', 'edge.speed_limit', 'edge.road_class', 'edge.use', 'edge.roundabout', 'edge.names', 'edge.way_id'], action: 'include' } }, 30000);
     const ad = j.admins || [], runs = [], refs = new Set(); let last = null;
     n.edges = [];
@@ -1621,6 +1632,7 @@ async function loadSpeedTags(n) {
   } catch {}
 }
 async function loadTurnChecks(n) {
+  if (isCar()) return;   // PKW passt überall durch
   try {
     const list = [];
     for (const m of n.mans) {
@@ -1648,8 +1660,8 @@ async function loadTurnChecks(n) {
 let navStats = null;   // gefahrene Zeit/Strecke für die Korrektur (bleibt bei Neuberechnung erhalten)
 function allowedKmh(e, cc) {
   let v = e.lim || (e.unl || e.cls === 'motorway' ? 999 : null); if (!v) return null;
-  v = Math.min(v, vmax());
-  if (v > 80 && (cc === 'DE' || cc === 'AT') && e.cls !== 'motorway' && e.cls !== 'trunk') v = 80;   // Reisebus außerorts
+  v = Math.min(v, vmax()); if (v >= 999) v = 130;   // ohne Limit: mit Richtgeschwindigkeit rechnen
+  if (!isCar() && v > 80 && (cc === 'DE' || cc === 'AT') && e.cls !== 'motorway' && e.cls !== 'trunk') v = 80;   // Reisebus außerorts
   return v;
 }
 function ccOf(n, i) { let c = n.cc?.[0]?.cc || hereCC; for (const x of n.cc || []) { if (x.i <= i) c = x.cc; else break; } return c; }
@@ -1915,7 +1927,7 @@ document.addEventListener('click', e => {
   const h = e.target.closest('[data-here]');
   if (h) {
     const p = { lat: +h.dataset.lat, lon: +h.dataset.lon }; pressPopup?.remove();
-    if (h.dataset.here === 'via') recalcWithVias(p); else startNav({ ...p, name: 'Kartenpunkt' });
+    if (h.dataset.here === 'via') recalcWithVias(p); else startNav({ ...p, name: h.dataset.name || 'Kartenpunkt' });
   }
 });
 $('viaClear').addEventListener('click', () => { if (nav) { nav.vias = []; recalcWithVias(); } });
@@ -1965,9 +1977,10 @@ async function showAlternatives() {
   info('Suche alternative Strecken …');
   try {
     const loc0 = { lat: me.lat, lon: me.lon };
-    const o = { height: busH(), width: 2.55, length: busL(), weight: busW(), axle_load: 11.5, use_highways: 1, use_tolls: set.sTolls ? 0.5 : 0, use_ferry: set.sFerry ? 0.5 : 0, use_living_streets: 0, use_tracks: 0, exclude_unpaved: true };
-    if (set.sAvoidSmall) Object.assign(o, { maneuver_penalty: 40, service_penalty: 90 });
-    const j = await valhalla('route', { locations: [loc0, { lat: nav.dest.lat, lon: nav.dest.lon }], costing: 'truck', costing_options: { truck: o }, alternates: 2, units: 'kilometers', language: 'de-DE', directions_options: { units: 'kilometers', language: 'de-DE' } });
+    const co = isCar() ? 'auto' : 'truck';
+    const o = isCar() ? { use_highways: 1 } : { height: busH(), width: 2.55, length: busL(), weight: busW(), axle_load: 11.5, use_highways: 1, use_tolls: set.sTolls ? 0.5 : 0, use_ferry: set.sFerry ? 0.5 : 0, use_living_streets: 0, use_tracks: 0, exclude_unpaved: true };
+    if (set.sAvoidSmall && !isCar()) Object.assign(o, { maneuver_penalty: 40, service_penalty: 90 });
+    const j = await valhalla('route', { locations: [loc0, { lat: nav.dest.lat, lon: nav.dest.lon }], costing: co, costing_options: { [co]: o }, alternates: 2, units: 'kilometers', language: 'de-DE', directions_options: { units: 'kilometers', language: 'de-DE' } });
     const trips = [j.trip, ...(j.alternates || []).map(a => a.trip)].filter(Boolean);
     // nur Strecken, die sich von der aktuellen deutlich unterscheiden
     const curRest = nav.time * Math.max(0, nav.total - nav.along) / (nav.total || 1);
@@ -2094,7 +2107,7 @@ function defaultDest() {
   renderDest();
 }
 function openDest() {
-  $('destVeh').textContent = `${busL()} m lang, ${busH().toFixed(2).replace('.', ',')} m hoch, ${busW()} t`;
+  $('destVeh').textContent = isCar() ? '🚗 PKW – keine Bus-Grenzen' : `${busL()} m lang, ${busH().toFixed(2).replace('.', ',')} m hoch, ${busW()} t`;
   $('destQ').value = ''; defaultDest(); $('destDlg').showModal(); setTimeout(() => $('destQ').focus(), 50);
 }
 function renderDest() {
@@ -2210,7 +2223,7 @@ setInterval(() => { if (traffic.roads.length && navigator.onLine) loadTraffic();
 // Eine eingetragene Ruhezeit (z. B. als Beifahrer) wird nie automatisch überschrieben.
 let mvStart = null, stopStart = null;
 function autoDrive(now) {
-  if (!set.sAutoDrive || !me || now - me.t > 20000) return;      // nur mit frischem GPS
+  if (isCar() || !set.sAutoDrive || !me || now - me.t > 20000) return;      // nur mit frischem GPS
   const v = (me.speed || 0) * 3.6, last = dlog[dlog.length - 1], cur = last?.s;
   if (v > 10) {
     stopStart = null; mvStart ??= me.t;
@@ -2350,6 +2363,7 @@ function mailCard(text, onSend) {
   $('mailLater').onclick = () => { el.hidden = true; };
 }
 function mailCheck() {
+  if (isCar()) return;
   if (!set.sMailAuto || !dlog.length) return;
   const st = load('mailState', {}), now = Date.now();
   // 1) Wochenruhe gerade zu Ende → Bericht der abgeschlossenen (Doppel-)Woche
@@ -2389,7 +2403,7 @@ const MEAL = [
   'Du fährst schon ’ne Weile. Kurz anhalten, was essen, Beine vertreten?'
 ];
 setInterval(() => {
-  if (!set.sMeal) return;
+  if (!set.sMeal || isCar()) return;
   const c = calcDrive(); if (c.cur?.s !== 'drive' || c.cont < 1.5 * H) return;
   const d = new Date(), hm = d.getHours() + d.getMinutes() / 60;
   const slot = hm >= 11.75 && hm < 13.5 ? 'mittag' : hm >= 18 && hm < 20 ? 'abend' : hm >= 0.5 && hm < 2 ? 'nacht' : '';
@@ -2399,6 +2413,7 @@ setInterval(() => {
 // Warnung bei Lenkzeit: 15 und 0 Minuten vor Pausenpflicht
 let lastDriveWarn = '';
 setInterval(() => {
+  if (isCar()) return;
   const c = calcDrive(); if (c.cur?.s !== 'drive') return;
   const left = 4.5 * H - c.cont, key = left <= 0 ? '0' : left <= 15 * MIN ? '15' : '';
   if (key && key !== lastDriveWarn) { lastDriveWarn = key; beep(2); say(key === '0' ? 'Lenkzeit erreicht. Pause einlegen. Hast du nicht Bock, was essen zu gehen?' : 'In 15 Minuten ist eine Pause fällig. Halt schon mal Ausschau nach einem Rastplatz.'); }
@@ -2527,4 +2542,62 @@ new MutationObserver(() => { if (!document.body.classList.contains('navigating')
   .observe(document.body, { attributes: true, attributeFilter: ['class'] });
 let uiHintShown = false;
 window.__nl = { map, parseCoords, showAlternatives, chooseAlt, alts: () => altTrips, recalcWithVias, offerPoint, planRoute, checkBusRoute, wayProblem, startNav, stopNav, nav: () => nav, onPos, checkWarnings, calcDrive, driveReport, mailCheck, setLog: l => { dlog = l; saveDrive(); }, hillUpdate, speedUpdate, neuralSpeak, readyIds, warmNeural, loadHills, loadParking, parkUpdate, buddy, showUi, hideUi, setSections: a => { sections = a; }, sec: () => sec, computePlan, tAt, navStats: () => navStats, speakSegs, quipFor, daypart, setVoiceMode, laneHint, tightReason, loadLanes, loadTurnChecks, edgeAtIdx, computeCurves, loadRoadworks, hazards, navSegments, ccAt, loadCountries, autoDrive, dlog: () => dlog, state: () => ({ me, cams, restr, reports, traffic }), setCams: c => { cams = c; renderCams(); }, setRestr: r => { restr = r; renderRestrictions(); } };
+
+
+/* ---------- PKW-Modus: Lenkzeit aus, Essen auf der Karte ---------- */
+function vehicleUi() {
+  document.body.classList.toggle('car', isCar());
+  if (isCar() && $('v-drive').classList.contains('active')) showView('map');
+  foodRefresh(true);
+  bus3d();
+}
+const FOOD_KEY = t => {
+  const b = (t.brand || t.name || '').toLowerCase(), c = (t.cuisine || '').toLowerCase();
+  if (/mcdonald/.test(b)) return { e: '🍔', k: 'mc', n: "McDonald's" };
+  if (/burger king/.test(b)) return { e: '👑', k: 'bk', n: 'Burger King' };
+  if (/kfc|kentucky/.test(b)) return { e: '🍗', k: 'kfc', n: 'KFC' };
+  if (/pizza/.test(c) || /pizz/.test(b)) return { e: '🍕', k: 'pizza', n: 'Pizzeria' };
+  if (/kebab|d[öo]ner|turkish/.test(c) || /d[öo]ner|kebab/.test(b)) return { e: '🥙', k: 'doener', n: 'Döner' };
+  return null;
+};
+const foodCache = new Map(); let foodMarkers = [], foodBusy = false, foodTimer = null;
+function foodTiles() {
+  const b = map.getBounds(), T = 0.05, out = [];
+  for (let la = Math.floor(b.getSouth() / T); la <= Math.floor(b.getNorth() / T); la++)
+    for (let lo = Math.floor(b.getWest() / T); lo <= Math.floor(b.getEast() / T); lo++) out.push([la, lo]);
+  return out.length > 16 ? null : out.map(([la, lo]) => ({ id: la + ':' + lo, s: la * T, w: lo * T, n: (la + 1) * T, e: (lo + 1) * T }));
+}
+async function foodRefresh(force) {
+  foodMarkers.splice(0).forEach(m => m.remove());
+  if (!isCar() || !set.sFood || map.getZoom() < 12.5) return;
+  const tiles = foodTiles(); if (!tiles) return;
+  const need = tiles.filter(t => !foodCache.has(t.id));
+  if (need.length && !foodBusy) {
+    foodBusy = true;
+    try {
+      const s = Math.min(...need.map(t => t.s)), w = Math.min(...need.map(t => t.w)), n = Math.max(...need.map(t => t.n)), e = Math.max(...need.map(t => t.e));
+      const bb = `(${s},${w},${n},${e})`;
+      const q = `[out:json][timeout:20];(nwr["amenity"~"fast_food|restaurant"]["brand"~"McDonald|Burger King|KFC",i]${bb};nwr["amenity"~"fast_food|restaurant"]["cuisine"~"pizza|kebab|doner|döner",i]${bb};nwr["amenity"~"fast_food|restaurant"]["name"~"pizz|döner|doner|kebab",i]${bb};);out center tags 400;`;
+      const { j } = await overpass(q);
+      for (const t of need) foodCache.set(t.id, []);
+      for (const el of j.elements) {
+        const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon, tg = el.tags || {}, f = FOOD_KEY(tg); if (!f || lat == null) continue;
+        const id = Math.floor(lat / 0.05) + ':' + Math.floor(lon / 0.05); if (!foodCache.has(id)) continue;
+        foodCache.get(id).push({ lat, lon, f, name: tg.name || f.n, hours: tg.opening_hours || '', drive: tg.drive_through === 'yes', web: tg.website || tg['contact:website'] || '' });
+      }
+    } catch (e) { foodBusy = false; clearTimeout(foodTimer); foodTimer = setTimeout(foodRefresh, 6000); return; } finally { foodBusy = false; }
+  }
+  if (!isCar() || !set.sFood) return;
+  const c = map.getCenter(), ref = { lat: c.lat, lon: c.lng }, chain = x => ['mc', 'bk', 'kfc'].includes(x.f.k);
+  const all = tiles.flatMap(t => foodCache.get(t.id) || []).sort((a, b) => dist(ref, a) - dist(ref, b));
+  const list = [...all.filter(chain).slice(0, 25), ...all.filter(x => !chain(x)).slice(0, 45)];
+  for (const x of list) {
+    const el = document.createElement('div'); el.className = 'food food-' + x.f.k; el.textContent = x.f.e;
+    const pop = `<b>${esc(x.f.e + ' ' + x.name)}</b>${x.hours ? '<br>🕒 ' + esc(x.hours) : ''}${x.drive ? '<br>🚗 Drive-in' : ''}<div class="here"><button data-here="dest" data-name="${esc(x.name)}" data-lat="${x.lat}" data-lon="${x.lon}">Hinfahren</button>${nav ? `<button data-here="via" data-lat="${x.lat}" data-lon="${x.lon}">Als Zwischenstopp</button>` : ''}</div>`;
+    foodMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([x.lon, x.lat]).setPopup(new maplibregl.Popup({ offset: 16, maxWidth: '260px' }).setHTML(pop)).addTo(map));
+  }
+}
+map.on('moveend', () => { clearTimeout(foodTimer); foodTimer = setTimeout(foodRefresh, 700); });
+setTimeout(vehicleUi, 500);
+Object.assign(window.__nl, { foodRefresh, foodCache, vehicleUi });
 }

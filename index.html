@@ -134,6 +134,10 @@
   <section id="v-set" class="view">
     <div class="pad">
       <h2>Einstellungen</h2>
+      <label>Fahrzeug
+        <select id="sVehicle"><option value="bus">🚌 Reisebus (Höhe, Länge, Gewicht, Bus-Tempo)</option><option value="car">🚗 PKW (jede Straße, normale Tempolimits)</option></select>
+      </label>
+      <label class="sw car-only"><input type="checkbox" id="sFood" checked> PKW: McDonald’s, Burger King, KFC, Pizzerias und Döner auf der Karte</label>
       <label>Schriftgröße
         <select id="sFont">
           <option value="16">Normal</option>
@@ -213,7 +217,7 @@
       <button id="osmReload">Blitzer live abgleichen</button>
       <button id="sClearReports" class="ghost">Alle eigenen Meldungen löschen</button>
       <p class="muted small">Daten: © OpenStreetMap-Mitwirkende (Karte, feste Blitzer, Höhenbeschränkungen, Routen) · Karte: OpenFreeMap · Routing: Valhalla/FOSSGIS · Suche: Photon/Nominatim · Autobahn GmbH des Bundes (Verkehr, Parkplätze). Alle Daten ohne Gewähr.</p>
-      <p class="muted small">Version 5.7</p>
+      <p class="muted small">Version 5.8</p>
     </div>
   </section>
 </main>
